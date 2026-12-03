@@ -1,5 +1,7 @@
 import { getRequestEmail, isOwnerRequest } from '../../lib/request-auth';
 import { ensureRibbisAlerts, ensureAlertSubscribers, listRibbisAlerts } from '../../lib/directories';
+import { createUnsubscribeToken } from '../../lib/alert-unsubscribe';
+import { getAuthEnv } from '../../lib/auth-config';
 import sendEmail from '../../lib/sendEmail';
 
 const clean = (v: unknown, n = 8000) =>
@@ -60,10 +62,12 @@ export async function POST(r: Request) {
   let emailsSent = 0;
   try {
     await ensureAlertSubscribers(e.DB);
-    const subRes = await e.DB.prepare('SELECT email, name FROM alert_subscribers WHERE active=1').all();
-    const emails = (subRes.results || []).map((s: any) => String(s.email).trim()).filter(Boolean);
-    if (emails.length > 0) {
-      const alertData = {
+    const subRes = await e.DB.prepare('SELECT id, email, name FROM alert_subscribers WHERE active=1').all();
+    const subscribers = (subRes.results || []) as Array<{ id: string; email: string; name?: string }>;
+    if (subscribers.length > 0) {
+      const { AUTH_SECRET, APP_URL } = await getAuthEnv();
+      const baseUrl = APP_URL || 'http://localhost:5173';
+      const baseAlertData = {
         title: clean(b.title, 250),
         alert_date: clean(b.alert_date, 50),
         category: clean(b.category, 100),
@@ -74,8 +78,24 @@ export async function POST(r: Request) {
         action_label: clean(b.action_label, 200),
         action_url: clean(b.action_url, 1000),
       };
-      await sendEmail(emails, `Ribbis Alert: ${alertData.title}`, alertData, 'ribbis-alert');
-      emailsSent = emails.length;
+      for (const sub of subscribers) {
+        const subEmail = String(sub.email || '').trim();
+        const subId = String(sub.id || '').trim();
+        if (!subEmail || !subId) continue;
+        try {
+          const token = await createUnsubscribeToken(subId, subEmail, AUTH_SECRET);
+          const unsubscribeUrl = `${baseUrl}/ribis-alerts/unsubscribe?token=${encodeURIComponent(token)}`;
+          await sendEmail(
+            subEmail,
+            `Ribbis Alert: ${baseAlertData.title}`,
+            { ...baseAlertData, unsubscribe_url: unsubscribeUrl },
+            'ribbis-alert',
+          );
+          emailsSent++;
+        } catch (subErr: any) {
+          console.error(`Failed to send alert email to subscriber ${subId}:`, subErr?.message || subErr);
+        }
+      }
     }
   } catch (err: any) {
     console.error('Failed to send alert emails to subscribers:', err?.message || err);
