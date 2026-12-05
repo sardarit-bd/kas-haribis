@@ -1,4 +1,15 @@
 import type { ReactNode } from 'react';
+import '../admin-empty-message.css';
+import '../analytics-admin.css';
+import '../analytics-daily.css';
+import '../certification-admin.css';
+import '../donation-receipts.css';
+import '../featured-alert-control.css';
+import '../invoices.css';
+import '../receipt-download.css';
+import '../seforim-admin-pdf.css';
+import '../submissions.css';
+import '../tip-submissions.css';
 import AdminNav from './admin-nav';
 import AdminSidebar from './admin-sidebar';
 import { getCurrentUser } from '../lib/auth';

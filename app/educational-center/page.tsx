@@ -2,6 +2,7 @@ import BottomCTA from '../componnent/BottomCTA';
 import { listEducationalResources } from '../lib/directories';
 import { MotionArticle, MotionDiv } from '../shared/motion-components';
 import { SiteFooter, SiteHeader } from '../shared/site-shell';
+import EducationalPdfCoverPreview from './pdf-cover-preview';
 
 export const dynamic = 'force-dynamic';
 
@@ -56,10 +57,7 @@ export default async function EducationalCenter() {
                   ) : cover ? (
                     <img src={cover} alt={`${item.title} cover`} className="w-full h-full object-cover hover:scale-105 transition-transform duration-500" />
                   ) : (
-                    <div className="flex flex-col items-center justify-center text-center p-6 bg-[#102a43] text-white rounded-lg border border-slate-600">
-                      <span className="font-bold text-2xl tracking-wider text-[#c69b46]">PDF</span>
-                      <span className="text-xs text-slate-300 mt-1 font-medium">Classroom resource</span>
-                    </div>
+                    <EducationalPdfCoverPreview src={src} title={item.title} />
                   )}
                   {item.resource_type && (
                     <span className="absolute top-3 right-3 bg-[#c69b46] text-white text-[11px] font-extrabold px-2.5 py-1 rounded-full uppercase tracking-wider shadow">

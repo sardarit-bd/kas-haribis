@@ -1,6 +1,3 @@
-'use client';
-
-import { motion } from 'framer-motion';
 import CommunityImpact from './componnent/CommunityImpact';
 import HeroSlider from './componnent/HeroSlider';
 import OfferingsGrid from './componnent/OfferingsGrid';
@@ -8,88 +5,42 @@ import OurMission from './componnent/OurMission';
 import SubscriptionForm from './ribis-alerts/subscription-form';
 import FeaturedSeforim from './shared/featured-seforim';
 import LandingFaq from './shared/landing-faq';
+import MotionSection from './shared/motion-section';
 import { SiteFooter, SiteHeader } from './shared/site-shell';
-
-const sectionVariants = {
-  hidden: { opacity: 0, y: 0 },
-  visible: {
-    opacity: 1,
-    y: 0,
-    transition: {
-      duration: 0.8,
-      ease: [0.16, 1, 0.3, 1] as const,
-    },
-  },
-};
 
 export default function HomePage() {
   return (
     <main className="min-h-screen bg-white">
       <SiteHeader stickySponsor />
 
-      <motion.div
-        initial="hidden"
-        whileInView="visible"
-        viewport={{ once: true, margin: "-50px" }}
-        variants={sectionVariants}
-      >
+      <MotionSection>
         <HeroSlider />
-      </motion.div>
+      </MotionSection>
 
-      <motion.div
-        initial="hidden"
-        whileInView="visible"
-        viewport={{ once: true, margin: "-50px" }}
-        variants={sectionVariants}
-      >
+      <MotionSection>
         <OurMission />
-      </motion.div>
+      </MotionSection>
 
       {/* OfferingsGrid manages its own item-by-item scroll entrance animations */}
       <OfferingsGrid />
 
-      <motion.div
-        initial="hidden"
-        whileInView="visible"
-        viewport={{ once: true, margin: "-50px" }}
-        variants={sectionVariants}
-      >
+      <MotionSection>
         <FeaturedSeforim />
-      </motion.div>
+      </MotionSection>
 
-      <motion.div
-        initial="hidden"
-        whileInView="visible"
-        viewport={{ once: true, margin: "-50px" }}
-        variants={sectionVariants}
-      >
+      <MotionSection>
         <CommunityImpact />
-      </motion.div>
+      </MotionSection>
 
-      <motion.div
-        initial="hidden"
-        whileInView="visible"
-        viewport={{ once: true, margin: "-50px" }}
-        variants={sectionVariants}
-      >
+      <MotionSection>
         <LandingFaq />
-      </motion.div>
+      </MotionSection>
 
-      <motion.div
-        initial="hidden"
-        whileInView="visible"
-        viewport={{ once: true, margin: "-50px" }}
-        variants={sectionVariants}
-      >
+      <MotionSection>
         <SubscriptionForm />
-      </motion.div>
+      </MotionSection>
 
-      <motion.div
-        initial="hidden"
-        whileInView="visible"
-        viewport={{ once: true, margin: "-50px" }}
-        variants={sectionVariants}
-      >
+      <MotionSection>
         <section
           aria-label="Legal Disclaimer"
           className="bg-slate-50 border-t border-slate-200/80 py-8 sm:py-10"
@@ -103,11 +54,9 @@ export default function HomePage() {
             </p>
           </div>
         </section>
-      </motion.div>
+      </MotionSection>
 
       <SiteFooter />
     </main>
   );
 }
-
-

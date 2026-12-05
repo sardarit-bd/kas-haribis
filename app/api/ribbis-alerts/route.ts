@@ -84,7 +84,7 @@ export async function POST(r: Request) {
         if (!subEmail || !subId) continue;
         try {
           const token = await createUnsubscribeToken(subId, subEmail, AUTH_SECRET);
-          const unsubscribeUrl = `${baseUrl}/ribis-alerts/unsubscribe?token=${encodeURIComponent(token)}`;
+          const unsubscribeUrl = `${baseUrl}/ribbis-alerts/unsubscribe?token=${encodeURIComponent(token)}`;
           await sendEmail(
             subEmail,
             `Ribbis Alert: ${baseAlertData.title}`,
