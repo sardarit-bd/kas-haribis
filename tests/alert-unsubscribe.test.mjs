@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { ribbisAlertEmailTemplate } from '../app/lib/emailTemplates.js';
 
 const encoder = new TextEncoder();
@@ -66,9 +66,11 @@ test('unsubscribe API route enforces POST-only and does not delete records', () 
   assert.ok(!routeSrc.includes('DELETE FROM alert_subscribers'));
 });
 
-test('ribbis-alerts API sends individualized emails with per-subscriber unsubscribe URLs', () => {
+test('ribbis-alerts API sends individualized emails with per-subscriber unsubscribe URLs matching the actual page route', () => {
   const routeSrc = readFileSync('app/api/ribbis-alerts/route.ts', 'utf8');
   assert.ok(routeSrc.includes('SELECT id, email, name FROM alert_subscribers WHERE active=1'));
   assert.ok(routeSrc.includes('createUnsubscribeToken(subId, subEmail, AUTH_SECRET)'));
   assert.ok(/sendEmail\(\s*subEmail,/.test(routeSrc));
+  assert.ok(routeSrc.includes('/ribbis-alerts/unsubscribe?token='));
+  assert.ok(existsSync('app/ribbis-alerts/unsubscribe/page.tsx'));
 });
