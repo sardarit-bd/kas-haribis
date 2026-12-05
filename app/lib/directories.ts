@@ -1,9 +1,37 @@
 import source from '../data/current-site.json';
+
+const ensuredByDb = new WeakMap<object, Map<string, Promise<void>>>();
+
+export function ensureOnce(
+  db: any,
+  key: string,
+  fn: () => Promise<void>,
+): Promise<void> {
+  if (!db || typeof db !== 'object') {
+    return fn();
+  }
+  let cache = ensuredByDb.get(db);
+  if (!cache) {
+    cache = new Map<string, Promise<void>>();
+    ensuredByDb.set(db, cache);
+  }
+  const existing = cache.get(key);
+  if (existing) {
+    return existing;
+  }
+  const promise = fn().catch((err) => {
+    cache!.delete(key);
+    throw err;
+  });
+  cache.set(key, promise);
+  return promise;
+}
 export const BANKS_TABLE =
   'CREATE TABLE IF NOT EXISTS banks (id TEXT PRIMARY KEY,title TEXT NOT NULL,status TEXT NOT NULL,summary TEXT NOT NULL,sort_order INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL)';
 export const AUDIO_TABLE =
   'CREATE TABLE IF NOT EXISTS audio_items (id TEXT PRIMARY KEY,title TEXT NOT NULL,series TEXT NOT NULL,audio_url TEXT NOT NULL,sort_order INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL)';
-export async function ensureBanks(db: any) {
+export function ensureBanks(db: any) {
+  return ensureOnce(db, 'banks', async () => {
   await db.prepare(BANKS_TABLE).run();
   const columns = await db.prepare('PRAGMA table_info(banks)').all();
   const names = new Set(
@@ -48,6 +76,7 @@ export async function ensureBanks(db: any) {
     for (let i = 0; i < items.length; i += 50)
       await db.batch(items.slice(i, i + 50));
   }
+  });
 }
 export async function ensureBankReportTables(db: any) {
   await ensureBanks(db);
@@ -81,7 +110,8 @@ export async function listBanksAdmin(db: any) {
 export const BANK_RESEARCH_TABLE = `CREATE TABLE IF NOT EXISTS bank_research_submissions (id TEXT PRIMARY KEY,reference TEXT NOT NULL UNIQUE,researcher_email TEXT NOT NULL,researcher_name TEXT NOT NULL DEFAULT '',title TEXT NOT NULL,institution_type TEXT NOT NULL DEFAULT '',status_recommendation TEXT NOT NULL DEFAULT 'unknown',website TEXT NOT NULL DEFAULT '',summary TEXT NOT NULL DEFAULT '',public_comment TEXT NOT NULL DEFAULT '',last_updated TEXT NOT NULL DEFAULT '',full_report TEXT NOT NULL DEFAULT '',source_urls TEXT NOT NULL DEFAULT '',ownership_details TEXT NOT NULL DEFAULT '',iska_details TEXT NOT NULL DEFAULT '',internal_notes TEXT NOT NULL DEFAULT '',logo_key TEXT NOT NULL DEFAULT '',logo_name TEXT NOT NULL DEFAULT '',report_key TEXT NOT NULL DEFAULT '',report_name TEXT NOT NULL DEFAULT '',workflow_status TEXT NOT NULL DEFAULT 'Draft',review_notes TEXT NOT NULL DEFAULT '',published_bank_id TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL,updated_at TEXT NOT NULL,submitted_at TEXT NOT NULL DEFAULT '',approved_at TEXT NOT NULL DEFAULT '')`;
 export const BANK_RESEARCHERS_TABLE = `CREATE TABLE IF NOT EXISTS bank_researchers (email TEXT PRIMARY KEY,name TEXT NOT NULL DEFAULT '',active INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL)`;
 export const BANK_RESEARCH_REVIEWERS_TABLE = `CREATE TABLE IF NOT EXISTS bank_research_reviewers (email TEXT PRIMARY KEY,name TEXT NOT NULL DEFAULT '',active INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL)`;
-export async function ensureBankResearch(db: any) {
+export function ensureBankResearch(db: any) {
+  return ensureOnce(db, 'bank_research', async () => {
   await db.batch([
     db.prepare(BANK_RESEARCH_TABLE),
     db.prepare(BANK_RESEARCHERS_TABLE),
@@ -105,6 +135,7 @@ export async function ensureBankResearch(db: any) {
           `ALTER TABLE bank_research_submissions ADD COLUMN ${name} ${type}`,
         )
         .run();
+  });
 }
 export async function ensureAudio(db: any) {
   await db.prepare(AUDIO_TABLE).run();
@@ -483,7 +514,8 @@ export async function listInvestments(db: any, includePrivate = false) {
   return result.results;
 }
 export const RIBBIS_ALERTS_TABLE = `CREATE TABLE IF NOT EXISTS ribbis_alerts (id TEXT PRIMARY KEY,title TEXT NOT NULL,alert_date TEXT NOT NULL DEFAULT '',category TEXT NOT NULL DEFAULT 'General Alert',severity TEXT NOT NULL DEFAULT 'Important',alert_status TEXT NOT NULL DEFAULT 'Active',reviewed_by TEXT NOT NULL DEFAULT 'Kav Haribis',expires_at TEXT NOT NULL DEFAULT '',summary TEXT NOT NULL DEFAULT '',full_details TEXT NOT NULL DEFAULT '',action_label TEXT NOT NULL DEFAULT '',action_url TEXT NOT NULL DEFAULT '',published INTEGER NOT NULL DEFAULT 1,featured INTEGER NOT NULL DEFAULT 0,sort_order INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL,updated_at TEXT NOT NULL)`;
-export async function ensureRibbisAlerts(db: any) {
+export function ensureRibbisAlerts(db: any) {
+  return ensureOnce(db, 'ribbis_alerts', async () => {
   await db.prepare(RIBBIS_ALERTS_TABLE).run();
   const row = (await db
     .prepare('SELECT COUNT(*) AS count FROM ribbis_alerts')
@@ -548,6 +580,7 @@ export async function ensureRibbisAlerts(db: any) {
     )
     .bind(new Date().toISOString(), new Date().toISOString().slice(0, 10))
     .run();
+  });
 }
 export async function listRibbisAlerts(db: any, includePrivate = false) {
   await ensureRibbisAlerts(db);
@@ -559,12 +592,16 @@ export async function listRibbisAlerts(db: any, includePrivate = false) {
   return result.results;
 }
 export const ALERT_TIPS_TABLE = `CREATE TABLE IF NOT EXISTS alert_tips (id TEXT PRIMARY KEY,reference TEXT NOT NULL UNIQUE,name TEXT NOT NULL DEFAULT '',email TEXT NOT NULL DEFAULT '',phone TEXT NOT NULL DEFAULT '',topic TEXT NOT NULL DEFAULT '',organization TEXT NOT NULL DEFAULT '',tip TEXT NOT NULL,source_url TEXT NOT NULL DEFAULT '',status TEXT NOT NULL DEFAULT 'New',notes TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL,updated_at TEXT NOT NULL)`;
-export async function ensureAlertTips(db: any) {
-  await db.prepare(ALERT_TIPS_TABLE).run();
+export function ensureAlertTips(db: any) {
+  return ensureOnce(db, 'alert_tips', async () => {
+    await db.prepare(ALERT_TIPS_TABLE).run();
+  });
 }
 export const ALERT_SUBSCRIBERS_TABLE = `CREATE TABLE IF NOT EXISTS alert_subscribers (id TEXT PRIMARY KEY,email TEXT NOT NULL UNIQUE,name TEXT NOT NULL DEFAULT '',active INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL)`;
-export async function ensureAlertSubscribers(db: any) {
-  await db.prepare(ALERT_SUBSCRIBERS_TABLE).run();
+export function ensureAlertSubscribers(db: any) {
+  return ensureOnce(db, 'alert_subscribers', async () => {
+    await db.prepare(ALERT_SUBSCRIBERS_TABLE).run();
+  });
 }
 
 export const COMMON_QUESTIONS_TABLE = `CREATE TABLE IF NOT EXISTS common_questions (id TEXT PRIMARY KEY,category TEXT NOT NULL DEFAULT 'Everyday situations',question TEXT NOT NULL,answer TEXT NOT NULL,published INTEGER NOT NULL DEFAULT 1,sort_order INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL,updated_at TEXT NOT NULL)`;
