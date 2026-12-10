@@ -56,7 +56,7 @@ export default function BankDirectoryClient({
   const [unlockMode, setUnlockMode] = useState<UnlockMode>('pay');
   const [detailBank, setDetailBank] = useState<Bank | null>(null);
   const [requestUpdateBank, setRequestUpdateBank] = useState<Bank | null>(null);
-  const [perPage, setPerPage] = useState<number | 'all'>(12);
+  const [perPage, setPerPage] = useState<number | 'all'>('all');
   const [currentPage, setCurrentPage] = useState(1);
   const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
 
@@ -317,10 +317,10 @@ export default function BankDirectoryClient({
             }}
             className="h-[43px] px-3.5 bg-white border border-[#cbd5da] rounded-lg text-sm text-[#102a43] font-normal normal-case cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#102a43]/20 focus:border-[#102a43]"
           >
+            <option value="all">All</option>
             <option value={12}>12 per page</option>
             <option value={24}>24 per page</option>
             <option value={48}>48 per page</option>
-            <option value="all">All</option>
           </select>
         </label>
         <div className="flex flex-col gap-1.5 text-sm font-semibold text-[#102a43]">
@@ -453,6 +453,8 @@ export default function BankDirectoryClient({
                     <motion.img
                       whileHover={{ scale: 1.05 }}
                       transition={{ duration: 0.3 }}
+                      loading="lazy"
+                      decoding="async"
                       className="max-h-full max-w-full object-contain w-full h-full"
                       src={bank.logo_url}
                       alt={bank.title}
@@ -553,6 +555,8 @@ export default function BankDirectoryClient({
                   <motion.img
                     whileHover={{ scale: 1.05 }}
                     transition={{ duration: 0.3 }}
+                    loading="lazy"
+                    decoding="async"
                     className="max-h-full max-w-full object-contain"
                     src={bank.logo_url}
                     alt={bank.title}

@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import NavigationMenu from './navigation-menu';
 import SponsorBanner from './sponsor-banner';
 
@@ -13,13 +14,13 @@ export function SiteHeader({
       } z-50 shadow-[0_4px_24px_#12263a12]`}
     >
       <div className="container max-w-[1440px] mx-auto px-4 sm:px-8 flex items-center justify-between relative w-full">
-        <a className="flex items-center gap-3 shrink-0" href="/">
+        <Link className="flex items-center gap-3 shrink-0" href="/">
           <img
             src={'/logos/logo.png'}
             alt="logo"
             className="w-[200px] md:w-[220px] h-auto object-contain"
           />
-        </a>
+        </Link>
         <NavigationMenu />
       </div>
     </header>
@@ -66,29 +67,29 @@ export function SiteFooter({
             <h4 className="text-gray-800 text-[20px] font-meduim capitalize mb-[18px] flex items-center gap-2">Directories</h4>
             <ul className="list-none p-0 m-0 flex flex-col gap-[12px] text-gray-700">
               <li>
-                <a href="/bank-directory" className="hover:text-[#102a43] text-base transition-all hover:translate-x-1 inline-flex items-center gap-1.5">
+                <Link href="/bank-directory" className="hover:text-[#102a43] text-base transition-all hover:translate-x-1 inline-flex items-center gap-1.5">
                   Kosher Banks List
-                </a>
+                </Link>
               </li>
               <li>
-                <a href="/businesses-with-a-heter-iska" className="text-[#475569] hover:text-[#102a43] text-base transition-all hover:translate-x-1 inline-flex items-center gap-1.5">
+                <Link href="/businesses-with-a-heter-iska" className="text-[#475569] hover:text-[#102a43] text-base transition-all hover:translate-x-1 inline-flex items-center gap-1.5">
                   Businesses with Heter Iska
-                </a>
+                </Link>
               </li>
               <li>
-                <a href="/kosher-loan-service" className="text-[#475569] hover:text-[#102a43] text-base transition-all hover:translate-x-1 inline-flex items-center gap-1.5">
+                <Link href="/kosher-loan-service" className="text-[#475569] hover:text-[#102a43] text-base transition-all hover:translate-x-1 inline-flex items-center gap-1.5">
                   Kosher Loan Services
-                </a>
+                </Link>
               </li>
               <li>
-                <a href="/kosher-investment-opportunities" className="text-[#475569] hover:text-[#102a43] text-base transition-all hover:translate-x-1 inline-flex items-center gap-1.5">
+                <Link href="/kosher-investment-opportunities" className="text-[#475569] hover:text-[#102a43] text-base transition-all hover:translate-x-1 inline-flex items-center gap-1.5">
                   Investment Opportunities
-                </a>
+                </Link>
               </li>
               <li>
-                <a href="/savings" className="text-[#475569] hover:text-[#102a43] text-base transition-all hover:translate-x-1 inline-flex items-center gap-1.5">
+                <Link href="/savings" className="text-[#475569] hover:text-[#102a43] text-base transition-all hover:translate-x-1 inline-flex items-center gap-1.5">
                   Kosher Savings
-                </a>
+                </Link>
               </li>
             </ul>
           </div>
@@ -97,39 +98,39 @@ export function SiteFooter({
             <h4 className="text-gray-800 text-[20px] font-meduim capitalize mb-[18px] flex items-center gap-2">Learning &amp; Resources</h4>
             <ul className="list-none p-0 m-0 flex flex-col gap-[12px] text-gray-700">
               <li>
-                <a href="/educational-center" className="text-[#475569] hover:text-[#102a43] text-base transition-all hover:translate-x-1 inline-flex items-center gap-1.5">
+                <Link href="/educational-center" className="text-[#475569] hover:text-[#102a43] text-base transition-all hover:translate-x-1 inline-flex items-center gap-1.5">
                   Educational Center
-                </a>
+                </Link>
               </li>
               <li>
-                <a href="/audio" className="text-[#475569] hover:text-[#102a43] text-base transition-all hover:translate-x-1 inline-flex items-center gap-1.5">
+                <Link href="/audio" className="text-[#475569] hover:text-[#102a43] text-base transition-all hover:translate-x-1 inline-flex items-center gap-1.5">
                   Audio &amp; Shiurim
-                </a>
+                </Link>
               </li>
               <li>
-                <a href="/articles" className="text-[#475569] hover:text-[#102a43] text-base transition-all hover:translate-x-1 inline-flex items-center gap-1.5">
+                <Link href="/articles" className="text-[#475569] hover:text-[#102a43] text-base transition-all hover:translate-x-1 inline-flex items-center gap-1.5">
                   Articles &amp; Guides
-                </a>
+                </Link>
               </li>
               <li>
-                <a href="/questions" className="text-[#475569] hover:text-[#102a43] text-base transition-all hover:translate-x-1 inline-flex items-center gap-1.5">
+                <Link href="/questions" className="text-[#475569] hover:text-[#102a43] text-base transition-all hover:translate-x-1 inline-flex items-center gap-1.5">
                   Common Questions
-                </a>
+                </Link>
               </li>
               <li>
-                <a href="/seforim" className="text-[#475569] hover:text-[#102a43] text-base transition-all hover:translate-x-1 inline-flex items-center gap-1.5">
+                <Link href="/seforim" className="text-[#475569] hover:text-[#102a43] text-base transition-all hover:translate-x-1 inline-flex items-center gap-1.5">
                   Seforim Store
-                </a>
+                </Link>
               </li>
               <li>
-                <a href="/reading-circle" className="text-[#475569] hover:text-[#102a43] text-base transition-all hover:translate-x-1 inline-flex items-center gap-1.5">
+                <Link href="/reading-circle" className="text-[#475569] hover:text-[#102a43] text-base transition-all hover:translate-x-1 inline-flex items-center gap-1.5">
                   Reading Circle
-                </a>
+                </Link>
               </li>
               <li>
-                <a href="/membership" className="text-[#475569] hover:text-[#102a43] text-base transition-all hover:translate-x-1 inline-flex items-center gap-1.5">
+                <Link href="/membership" className="text-[#475569] hover:text-[#102a43] text-base transition-all hover:translate-x-1 inline-flex items-center gap-1.5">
                   Kav Haribis Membership
-                </a>
+                </Link>
               </li>
             </ul>
           </div>
@@ -138,39 +139,39 @@ export function SiteFooter({
             <h4 className="text-gray-800 text-[20px] font-meduim capitalize mb-[18px] flex items-center gap-2">Services &amp; Programs</h4>
             <ul className="list-none p-0 m-0 flex flex-col gap-[12px] text-gray-700">
               <li>
-                <a href="/bank-ownership-research" className="text-[#475569] hover:text-[#102a43] text-base transition-all hover:translate-x-1 inline-flex items-center gap-1.5">
+                <Link href="/bank-ownership-research" className="text-[#475569] hover:text-[#102a43] text-base transition-all hover:translate-x-1 inline-flex items-center gap-1.5">
                   Bank Ownership Research
-                </a>
+                </Link>
               </li>
               <li>
-                <a href="/heter-iska" className="text-[#475569] hover:text-[#102a43] text-base transition-all hover:translate-x-1 inline-flex items-center gap-1.5">
+                <Link href="/heter-iska" className="text-[#475569] hover:text-[#102a43] text-base transition-all hover:translate-x-1 inline-flex items-center gap-1.5">
                   Heter Iska Advisory
-                </a>
+                </Link>
               </li>
               <li>
-                <a href="/bais-horaah" className="text-[#475569] hover:text-[#102a43] text-base transition-all hover:translate-x-1 inline-flex items-center gap-1.5">
+                <Link href="/bais-horaah" className="text-[#475569] hover:text-[#102a43] text-base transition-all hover:translate-x-1 inline-flex items-center gap-1.5">
                   Bais Horaah
-                </a>
+                </Link>
               </li>
               <li>
-                <a href="/genealogy-services" className="text-[#475569] hover:text-[#102a43] text-base transition-all hover:translate-x-1 inline-flex items-center gap-1.5">
+                <Link href="/genealogy-services" className="text-[#475569] hover:text-[#102a43] text-base transition-all hover:translate-x-1 inline-flex items-center gap-1.5">
                   Genealogy Services
-                </a>
+                </Link>
               </li>
               <li>
-                <a href="/programs" className="text-[#475569] hover:text-[#102a43] text-base transition-all hover:translate-x-1 inline-flex items-center gap-1.5">
+                <Link href="/programs" className="text-[#475569] hover:text-[#102a43] text-base transition-all hover:translate-x-1 inline-flex items-center gap-1.5">
                   Community Programs
-                </a>
+                </Link>
               </li>
               <li>
-                <a href="/kosher-investment-certification" className="text-[#475569] hover:text-[#102a43] text-base transition-all hover:translate-x-1 inline-flex items-center gap-1.5">
+                <Link href="/kosher-investment-certification" className="text-[#475569] hover:text-[#102a43] text-base transition-all hover:translate-x-1 inline-flex items-center gap-1.5">
                   Investment Certification
-                </a>
+                </Link>
               </li>
               <li>
-                <a href="/ribis-alerts" className="text-[#475569] hover:text-[#102a43] text-base transition-all hover:translate-x-1 inline-flex items-center gap-1.5">
+                <Link href="/ribis-alerts" className="text-[#475569] hover:text-[#102a43] text-base transition-all hover:translate-x-1 inline-flex items-center gap-1.5">
                   Ribbis Alerts
-                </a>
+                </Link>
               </li>
             </ul>
           </div>
@@ -179,34 +180,34 @@ export function SiteFooter({
             <h4 className="text-gray-800 text-[20px] font-meduim capitalize mb-[18px] flex items-center gap-2">Quick Links</h4>
             <ul className="list-none p-0 m-0 flex flex-col gap-[12px] text-gray-700">
               <li>
-                <a href="/" className="text-[#475569] hover:text-[#102a43] text-base transition-all hover:translate-x-1 inline-flex items-center gap-1.5">
+                <Link href="/" className="text-[#475569] hover:text-[#102a43] text-base transition-all hover:translate-x-1 inline-flex items-center gap-1.5">
                   Home Page
-                </a>
+                </Link>
               </li>
               <li>
-                <a href="/about-us" className="text-[#475569] hover:text-[#102a43] text-base transition-all hover:translate-x-1 inline-flex items-center gap-1.5">
+                <Link href="/about-us" className="text-[#475569] hover:text-[#102a43] text-base transition-all hover:translate-x-1 inline-flex items-center gap-1.5">
                   About Kav Haribis
-                </a>
+                </Link>
               </li>
               <li>
-                <a href="/contact" className="text-[#475569] hover:text-[#102a43] text-base transition-all hover:translate-x-1 inline-flex items-center gap-1.5">
+                <Link href="/contact" className="text-[#475569] hover:text-[#102a43] text-base transition-all hover:translate-x-1 inline-flex items-center gap-1.5">
                   Contact Us
-                </a>
+                </Link>
               </li>
               <li>
-                <a href="/donate" className="text-[#475569] hover:text-[#102a43] text-base transition-all hover:translate-x-1 inline-flex items-center gap-1.5">
+                <Link href="/donate" className="text-[#475569] hover:text-[#102a43] text-base transition-all hover:translate-x-1 inline-flex items-center gap-1.5">
                   Donate &amp; Support
-                </a>
+                </Link>
               </li>
               <li>
-                <a href="/membership/sign-in" className="text-[#475569] hover:text-[#102a43] text-base transition-all hover:translate-x-1 inline-flex items-center gap-1.5">
+                <Link href="/membership/sign-in" className="text-[#475569] hover:text-[#102a43] text-base transition-all hover:translate-x-1 inline-flex items-center gap-1.5">
                   Member Sign In
-                </a>
+                </Link>
               </li>
               <li>
-                <a href="/legal-disclaimer" className="text-[#475569] hover:text-[#102a43] text-base transition-all hover:translate-x-1 inline-flex items-center gap-1.5">
+                <Link href="/legal-disclaimer" className="text-[#475569] hover:text-[#102a43] text-base transition-all hover:translate-x-1 inline-flex items-center gap-1.5">
                  Legal Disclaimer
-                </a>
+                </Link>
               </li>
             </ul>
           </div>
