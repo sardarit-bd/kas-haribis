@@ -101,20 +101,109 @@ async function verifyState(value: string, secret: string): Promise<OAuthState | 
   }
 }
 
-export async function buildGoogleSignInResponse(returnTo: string) {
+export const CANONICAL_PRODUCTION_ORIGIN = 'https://www.kavharibis.com';
+
+const TRUSTED_PRODUCTION_ORIGINS = new Set([
+  CANONICAL_PRODUCTION_ORIGIN,
+  'https://kavharibis.com',
+  'https://kav-haribis-site.kavharibis.workers.dev',
+]);
+
+function normalizeOrigin(value: string): string | null {
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    return parsed.origin;
+  } catch {
+    return null;
+  }
+}
+
+function isLocalDevOrigin(origin: string): boolean {
+  try {
+    const { protocol, hostname } = new URL(origin);
+    return (
+      protocol === 'http:' &&
+      (hostname === 'localhost' || hostname === '127.0.0.1')
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function resolveOAuthOrigin(
+  request: Request,
+  configuredAppUrl: string,
+): { origin: string; needsCanonicalRedirect: boolean } | null {
+  const requestOrigin = normalizeOrigin(request.url);
+  if (!requestOrigin) return null;
+
+  const configuredOrigin = normalizeOrigin(configuredAppUrl);
+
+  // Local development: allow matching localhost/127.0.0.1 origin
+  if (configuredOrigin && isLocalDevOrigin(configuredOrigin)) {
+    if (requestOrigin === configuredOrigin) {
+      return { origin: configuredOrigin, needsCanonicalRedirect: false };
+    }
+    return null;
+  }
+
+  // Production: only allow explicit trusted origins; canonicalize to https://www.kavharibis.com
+  const allowedProductionOrigins = new Set(TRUSTED_PRODUCTION_ORIGINS);
+  if (configuredOrigin && configuredOrigin.startsWith('https://')) {
+    allowedProductionOrigins.add(configuredOrigin);
+  }
+
+  if (!allowedProductionOrigins.has(requestOrigin)) {
+    return null;
+  }
+
+  if (requestOrigin !== CANONICAL_PRODUCTION_ORIGIN) {
+    return {
+      origin: CANONICAL_PRODUCTION_ORIGIN,
+      needsCanonicalRedirect: true,
+    };
+  }
+
+  return {
+    origin: CANONICAL_PRODUCTION_ORIGIN,
+    needsCanonicalRedirect: false,
+  };
+}
+
+export async function buildGoogleSignInResponse(
+  request: Request,
+  returnTo: string,
+) {
   const config = await getAuthEnv();
   assertAuthConfigured(config);
 
+  const safeReturn = safeReturnPath(returnTo);
+  const resolved = resolveOAuthOrigin(request, config.APP_URL);
+  if (!resolved) {
+    return new Response('Invalid OAuth origin.', { status: 400 });
+  }
+
+  // If initiated from apex domain or workers.dev, redirect to canonical www origin first
+  // so the host-only kh_oauth_state cookie is bound to the exact callback origin.
+  if (resolved.needsCanonicalRedirect) {
+    const canonicalStartUrl = `${resolved.origin}/api/auth/google?return_to=${encodeURIComponent(safeReturn)}`;
+    return new Response(null, {
+      status: 302,
+      headers: { Location: canonicalStartUrl },
+    });
+  }
+
   const state = await signState(
     {
-      returnTo: safeReturnPath(returnTo),
+      returnTo: safeReturn,
       nonce: crypto.randomUUID(),
       exp: Math.floor(Date.now() / 1000) + 600,
     },
     config.AUTH_SECRET,
   );
 
-  const redirectUri = `${config.APP_URL}/api/auth/callback/google`;
+  const redirectUri = `${resolved.origin}/api/auth/callback/google`;
   const params = new URLSearchParams({
     client_id: config.GOOGLE_CLIENT_ID,
     redirect_uri: redirectUri,
@@ -125,7 +214,7 @@ export async function buildGoogleSignInResponse(returnTo: string) {
     access_type: 'online',
   });
 
-  const secureCookies = useSecureCookies(config.APP_URL);
+  const secureCookies = useSecureCookies(resolved.origin);
 
   return new Response(null, {
     status: 302,
@@ -143,6 +232,14 @@ export async function buildGoogleCallbackResponse(
 ) {
   const config = await getAuthEnv();
   assertAuthConfigured(config);
+
+  const resolved = resolveOAuthOrigin(request, config.APP_URL);
+  if (!resolved || resolved.needsCanonicalRedirect) {
+    return new Response('Invalid OAuth origin.', { status: 400 });
+  }
+
+  const origin = resolved.origin;
+  const secureCookies = useSecureCookies(origin);
 
   const cookieState = request.headers
     .get('cookie')
@@ -165,7 +262,7 @@ export async function buildGoogleCallbackResponse(
     return new Response('OAuth state expired.', { status: 400 });
   }
 
-  const redirectUri = `${config.APP_URL}/api/auth/callback/google`;
+  const redirectUri = `${origin}/api/auth/callback/google`;
   const tokenResponse = await fetch(GOOGLE_TOKEN_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -215,8 +312,7 @@ export async function buildGoogleCallbackResponse(
   const allowed = await isActiveStaffOrOwner(env.DB, email);
 
   if (!allowed) {
-    const secureCookies = useSecureCookies(config.APP_URL);
-    const errorUrl = `${config.APP_URL}/sign-in?error=no_staff_access&return_to=${encodeURIComponent(oauthState.returnTo)}`;
+    const errorUrl = `${origin}/sign-in?error=no_staff_access&return_to=${encodeURIComponent(oauthState.returnTo)}`;
     const headers = new Headers();
     headers.set('Location', errorUrl);
     headers.append('Set-Cookie', clearOAuthStateCookieHeader(secureCookies));
@@ -237,9 +333,8 @@ export async function buildGoogleCallbackResponse(
       { email, returnTo: redirectTarget },
       config.AUTH_SECRET,
     );
-    const secureCookies = useSecureCookies(config.APP_URL);
     const headers = new Headers();
-    headers.set('Location', `${config.APP_URL}/sign-in/admin-verify`);
+    headers.set('Location', `${origin}/sign-in/admin-verify`);
     headers.append(
       'Set-Cookie',
       intermediateOwnerCookieHeader(intermediateToken, 600, secureCookies),
@@ -261,9 +356,8 @@ export async function buildGoogleCallbackResponse(
     config.AUTH_SECRET,
   );
 
-  const secureCookies = useSecureCookies(config.APP_URL);
   const headers = new Headers();
-  headers.set('Location', redirectTarget);
+  headers.set('Location', `${origin}${safeReturnPath(redirectTarget)}`);
   headers.append(
     'Set-Cookie',
     sessionCookieHeader(sessionToken, SESSION_MAX_AGE_SECONDS, secureCookies),
