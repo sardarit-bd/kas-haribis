@@ -187,8 +187,15 @@ export async function DELETE(request: Request) {
   try {
     const { env } = await import('cloudflare:workers');
     await ensureBankPremium(env.DB);
+    const existing = await env.DB.prepare(
+      'SELECT id FROM bank_premium_members WHERE id=?',
+    )
+      .bind(id)
+      .first();
+    if (!existing)
+      return Response.json({ error: 'Member not found.' }, { status: 404 });
     await dbDelete(env.DB, id);
-    return Response.json({ deleted: true });
+    return Response.json({ deleted: true, id });
   } catch {
     return Response.json(
       { error: 'Failed to remove premium member.' },

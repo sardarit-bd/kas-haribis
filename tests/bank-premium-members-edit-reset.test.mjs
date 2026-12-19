@@ -122,6 +122,16 @@ function createTestDb() {
       });
       return { status: 200, saved: true, passwordUpdated: false };
     },
+    async deleteMember({ authorized, id }) {
+      if (!authorized) return { status: 401, error: 'Unauthorized' };
+      if (!id) return { status: 400, error: 'Member ID is required.' };
+      if (!members.has(id)) return { status: 404, error: 'Member not found.' };
+      for (const [k, s] of sessions.entries()) {
+        if (s.member_id === id) sessions.delete(k);
+      }
+      members.delete(id);
+      return { status: 200, deleted: true, id };
+    },
   };
 }
 
@@ -236,4 +246,53 @@ test('E2E: password reset updates hash, authenticates new password, rejects old 
   assert.equal(m1Final.name, 'Test Member One Final');
   assert.equal(m1Final.password_hash, m1After.password_hash);
   assert.equal(await passwordMatches('NewPassword456!', m1Final.password_salt, m1Final.password_hash), true);
+});
+
+test('UI & Backend: Remove uses inline confirmation (no window.confirm), cache no-store reload, and 404 check on DELETE', () => {
+  assert.doesNotMatch(managerSource, /\bconfirm\(/);
+  assert.match(managerSource, /confirmingRemoveId/);
+  assert.match(managerSource, /Confirm remove/);
+  assert.match(managerSource, /cache: 'no-store'/);
+  assert.match(routeSource, /SELECT id FROM bank_premium_members WHERE id=\?/);
+  assert.match(routeSource, /Member not found\./);
+});
+
+test('E2E: Remove deletes only selected member and its sessions, handles unauthorized/missing failures, and leaves other members unaffected', async () => {
+  const db = createTestDb();
+  await db.createMember({
+    id: 'member-1',
+    email: 'remove-me@example.test',
+    name: 'Remove Me',
+    password: 'Password123!',
+  });
+  await db.createMember({
+    id: 'member-2',
+    email: 'keep-me@example.test',
+    name: 'Keep Me',
+    password: 'KeepPassword456!',
+  });
+  db.createSession('sess-remove', 'member-1');
+  db.createSession('sess-keep', 'member-2');
+
+  // Unauthorized removal fails
+  const unauth = await db.deleteMember({ authorized: false, id: 'member-1' });
+  assert.equal(unauth.status, 401);
+  assert.equal(db.members.has('member-1'), true);
+
+  // Missing member returns 404
+  const notFound = await db.deleteMember({ authorized: true, id: 'non-existent' });
+  assert.equal(notFound.status, 404);
+
+  // Authorized removal deletes member-1 and its session only
+  const ok = await db.deleteMember({ authorized: true, id: 'member-1' });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.deleted, true);
+  assert.equal(db.members.has('member-1'), false);
+  assert.equal(db.sessions.has('sess-remove'), false);
+
+  // Other member and its session remain completely unaffected
+  assert.equal(db.members.has('member-2'), true);
+  assert.equal(db.sessions.has('sess-keep'), true);
+  const kept = db.members.get('member-2');
+  assert.equal(await passwordMatches('KeepPassword456!', kept.password_salt, kept.password_hash), true);
 });

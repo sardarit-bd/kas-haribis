@@ -33,6 +33,7 @@ export default function PremiumMemberManager({
 }) {
   const [members, setMembers] = useState(initialMembers),
     [editing, setEditing] = useState<Member | null>(null),
+    [confirmingRemoveId, setConfirmingRemoveId] = useState<string | null>(null),
     [message, setMessage] = useState(''),
     [messageType, setMessageType] = useState<'info' | 'success' | 'error'>('info'),
     [busy, setBusy] = useState(false),
@@ -42,6 +43,7 @@ export default function PremiumMemberManager({
 
   function startEditing(member: Member) {
     setEditing(member);
+    setConfirmingRemoveId(null);
     setMessage('');
     setMessageType('info');
     requestAnimationFrame(() => {
@@ -51,7 +53,9 @@ export default function PremiumMemberManager({
   }
 
   async function reload() {
-    const response = await fetch('/api/admin/bank-premium-members');
+    const response = await fetch('/api/admin/bank-premium-members', {
+      cache: 'no-store',
+    });
     let result: any = null;
     try {
       result = await response.json();
@@ -159,15 +163,19 @@ export default function PremiumMemberManager({
       setBusy(false);
     }
   }
-  async function remove(member: Member) {
+  function requestRemove(member: Member) {
     if (busy) return;
-    if (
-      !confirm(
-        `Remove ${member.name}? Their premium access will stop immediately.`,
-      )
-    )
-      return;
+    setConfirmingRemoveId(member.id);
+    setMessageType('info');
+    setMessage(
+      `Confirm removal of ${member.name}? Their premium access will stop immediately.`,
+    );
+  }
+  async function confirmRemove(member: Member) {
+    if (busy) return;
     setBusy(true);
+    setMessageType('info');
+    setMessage(`Removing ${member.name}…`);
     try {
       const response = await fetch(
         `/api/admin/bank-premium-members?id=${encodeURIComponent(member.id)}`,
@@ -179,13 +187,14 @@ export default function PremiumMemberManager({
       } catch {
         result = null;
       }
-      if (!response.ok) {
+      if (!response.ok || !result?.deleted) {
         throw new Error(result?.error || 'Failed to remove premium member.');
       }
-      await reload();
+      setConfirmingRemoveId(null);
       if (editing?.id === member.id) setEditing(null);
+      await reload();
       setMessageType('success');
-      setMessage('Premium member removed.');
+      setMessage(`${member.name} was removed.`);
     } catch (error) {
       setMessageType('error');
       setMessage(
@@ -384,14 +393,37 @@ export default function PremiumMemberManager({
                   >
                     {isEditingThis ? 'Editing…' : 'Edit / reset password'}
                   </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    className="deleteButton"
-                    onClick={() => remove(member)}
-                  >
-                    Remove
-                  </button>
+                  {confirmingRemoveId === member.id ? (
+                    <>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        className="deleteButton"
+                        onClick={() => confirmRemove(member)}
+                      >
+                        Confirm remove
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          setConfirmingRemoveId(null);
+                          setMessage('');
+                        }}
+                      >
+                        Cancel
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      className="deleteButton"
+                      onClick={() => requestRemove(member)}
+                    >
+                      Remove
+                    </button>
+                  )}
                 </article>
               );
             })
