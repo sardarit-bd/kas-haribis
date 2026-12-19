@@ -1,5 +1,5 @@
 'use client';
-import { FormEvent, useState } from 'react';
+import { FormEvent, useRef, useState } from 'react';
 type Member = {
   id: string;
   email: string;
@@ -34,20 +34,58 @@ export default function PremiumMemberManager({
   const [members, setMembers] = useState(initialMembers),
     [editing, setEditing] = useState<Member | null>(null),
     [message, setMessage] = useState(''),
+    [messageType, setMessageType] = useState<'info' | 'success' | 'error'>('info'),
     [busy, setBusy] = useState(false),
+    formRef = useRef<HTMLFormElement | null>(null),
+    passwordInputRef = useRef<HTMLInputElement | null>(null),
     value = editing || blank;
+
+  function startEditing(member: Member) {
+    setEditing(member);
+    setMessage('');
+    setMessageType('info');
+    requestAnimationFrame(() => {
+      formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      passwordInputRef.current?.focus({ preventScroll: true });
+    });
+  }
+
   async function reload() {
-    const result = (await fetch('/api/admin/bank-premium-members').then((r) =>
-      r.json(),
-    )) as any;
-    setMembers(result.members || []);
+    const response = await fetch('/api/admin/bank-premium-members');
+    let result: any = null;
+    try {
+      result = await response.json();
+    } catch {
+      result = null;
+    }
+    if (!response.ok) {
+      throw new Error(result?.error || 'Could not refresh the premium member list.');
+    }
+    setMembers(Array.isArray(result?.members) ? result.members : []);
   }
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy) return;
     setBusy(true);
+    setMessageType('info');
     setMessage('Saving premium member…');
     const form = event.currentTarget,
-      data = Object.fromEntries(new FormData(form).entries()) as any;
+      data = Object.fromEntries(new FormData(form).entries()) as any,
+      isUpdating = Boolean(data.id),
+      rawPassword = typeof data.password === 'string' ? data.password : '',
+      hasNewPassword = rawPassword.trim().length > 0;
+    if (rawPassword.length > 0 && !hasNewPassword) {
+      setMessageType('error');
+      setMessage('Password cannot be only whitespace.');
+      setBusy(false);
+      return;
+    }
+    if (hasNewPassword && rawPassword.trim().length < 8) {
+      setMessageType('error');
+      setMessage('Use a password with at least 8 characters.');
+      setBusy(false);
+      return;
+    }
     data.active = data.active === 'on';
     try {
       const response = await fetch('/api/admin/bank-premium-members', {
@@ -66,12 +104,20 @@ export default function PremiumMemberManager({
       await reload();
       setEditing(null);
       form.reset();
-      setMessage(
-        data.active
-          ? 'Premium member saved and access is active.'
-          : 'Premium member saved as inactive.',
-      );
+      setMessageType('success');
+      if (isUpdating && hasNewPassword) {
+        setMessage(
+          'Premium member updated and password reset. Existing sessions were signed out.',
+        );
+      } else {
+        setMessage(
+          data.active
+            ? 'Premium member saved and access is active.'
+            : 'Premium member saved as inactive.',
+        );
+      }
     } catch (error) {
+      setMessageType('error');
       setMessage(
         error instanceof Error ? error.message : 'Could not save the member.',
       );
@@ -80,34 +126,74 @@ export default function PremiumMemberManager({
     }
   }
   async function toggle(member: Member) {
-    const response = await fetch('/api/admin/bank-premium-members', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ ...member, active: !member.active }),
-    });
-    if (response.ok) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const response = await fetch('/api/admin/bank-premium-members', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ...member, active: !member.active }),
+      });
+      let result: any = null;
+      try {
+        result = await response.json();
+      } catch {
+        result = null;
+      }
+      if (!response.ok) {
+        throw new Error(result?.error || 'Could not update member status.');
+      }
       await reload();
+      setMessageType('success');
       setMessage(
         member.active
           ? `${member.name}'s access was deactivated.`
           : `${member.name}'s access was activated.`,
       );
+    } catch (error) {
+      setMessageType('error');
+      setMessage(
+        error instanceof Error ? error.message : 'Could not update member status.',
+      );
+    } finally {
+      setBusy(false);
     }
   }
   async function remove(member: Member) {
+    if (busy) return;
     if (
       !confirm(
         `Remove ${member.name}? Their premium access will stop immediately.`,
       )
     )
       return;
-    await fetch(
-      `/api/admin/bank-premium-members?id=${encodeURIComponent(member.id)}`,
-      { method: 'DELETE' },
-    );
-    await reload();
-    setEditing(null);
-    setMessage('Premium member removed.');
+    setBusy(true);
+    try {
+      const response = await fetch(
+        `/api/admin/bank-premium-members?id=${encodeURIComponent(member.id)}`,
+        { method: 'DELETE' },
+      );
+      let result: any = null;
+      try {
+        result = await response.json();
+      } catch {
+        result = null;
+      }
+      if (!response.ok) {
+        throw new Error(result?.error || 'Failed to remove premium member.');
+      }
+      await reload();
+      if (editing?.id === member.id) setEditing(null);
+      setMessageType('success');
+      setMessage('Premium member removed.');
+    } catch (error) {
+      setMessageType('error');
+      setMessage(
+        error instanceof Error ? error.message : 'Failed to remove premium member.',
+      );
+    } finally {
+      setBusy(false);
+    }
   }
   return (
     <section className="premiumAdmin">
@@ -123,8 +209,12 @@ export default function PremiumMemberManager({
         <span>{members.filter((x) => x.active).length} active</span>
       </div>
       <div className="premiumAdminGrid">
-        <form key={value.id || 'new'} onSubmit={save}>
-          <h3>{editing ? `Edit ${editing.name}` : 'Add premium member'}</h3>
+        <form ref={formRef} key={value.id || 'new'} onSubmit={save}>
+          <h3>
+            {editing
+              ? `Edit Premium Member — ${editing.name}`
+              : 'Add Premium Member'}
+          </h3>
           {editing?.id && <input type="hidden" name="id" value={editing.id} />}
           <label>
             Member name
@@ -144,6 +234,7 @@ export default function PremiumMemberManager({
               ? 'New password (leave blank to keep current password)'
               : 'Password'}
             <input
+              ref={passwordInputRef}
               name="password"
               type="password"
               minLength={8}
@@ -185,7 +276,7 @@ export default function PremiumMemberManager({
             Account is active
           </label>
           <div>
-            <button className="primary" disabled={busy}>
+            <button type="submit" className="primary" disabled={busy}>
               {busy
                 ? 'Saving…'
                 : editing
@@ -193,12 +284,33 @@ export default function PremiumMemberManager({
                   : 'Create premium member'}
             </button>
             {editing && (
-              <button type="button" onClick={() => setEditing(null)}>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setEditing(null);
+                  setMessage('');
+                }}
+              >
                 Cancel
               </button>
             )}
           </div>
-          {message && <p className="adminSaveMessage">{message}</p>}
+          {message && (
+            <p
+              role={messageType === 'error' ? 'alert' : 'status'}
+              className="adminSaveMessage"
+              style={
+                messageType === 'error'
+                  ? { color: '#b91c1c', fontWeight: 600 }
+                  : messageType === 'success'
+                    ? { color: '#047857', fontWeight: 600 }
+                    : undefined
+              }
+            >
+              {message}
+            </p>
+          )}
         </form>
         <div className="premiumMemberList">
           {members.length === 0 ? (
@@ -207,36 +319,82 @@ export default function PremiumMemberManager({
               <p>Create the first account using the form.</p>
             </div>
           ) : (
-            members.map((member) => (
-              <article key={member.id}>
-                <div>
-                  <b>{member.name}</b>
-                  <span>{member.email}</span>
-                  <small>
-                    {member.access_type === 'permanent'
-                      ? 'Permanent access'
-                      : `Expires ${new Date(member.expires_at).toLocaleString('en-US')}`}{' '}
-                    · Logged in {member.login_count}{' '}
-                    {member.login_count === 1 ? 'time' : 'times'}
-                    {member.last_login_at
-                      ? ` · Last ${new Date(member.last_login_at).toLocaleString('en-US')}`
-                      : ''}
-                  </small>
-                </div>
-                <i className={member.active ? 'active' : 'inactive'}>
-                  {member.active ? 'Active' : 'Inactive'}
-                </i>
-                <button onClick={() => toggle(member)}>
-                  {member.active ? 'Deactivate' : 'Activate'}
-                </button>
-                <button onClick={() => setEditing(member)}>
-                  Edit / reset password
-                </button>
-                <button className="deleteButton" onClick={() => remove(member)}>
-                  Remove
-                </button>
-              </article>
-            ))
+            members.map((member) => {
+              const isEditingThis = editing?.id === member.id;
+              return (
+                <article
+                  key={member.id}
+                  style={
+                    isEditingThis
+                      ? {
+                          borderColor: '#c69b46',
+                          boxShadow: '0 0 0 2px rgba(198, 155, 70, 0.25)',
+                          backgroundColor: '#fffdf7',
+                        }
+                      : undefined
+                  }
+                >
+                  <div>
+                    <b>
+                      {member.name}{' '}
+                      {isEditingThis && (
+                        <span
+                          style={{
+                            display: 'inline-block',
+                            marginLeft: '6px',
+                            padding: '1px 7px',
+                            fontSize: '11px',
+                            fontWeight: 700,
+                            borderRadius: '999px',
+                            backgroundColor: '#c69b46',
+                            color: '#ffffff',
+                            verticalAlign: 'middle',
+                          }}
+                        >
+                          Editing
+                        </span>
+                      )}
+                    </b>
+                    <span>{member.email}</span>
+                    <small>
+                      {member.access_type === 'permanent'
+                        ? 'Permanent access'
+                        : `Expires ${new Date(member.expires_at).toLocaleString('en-US')}`}{' '}
+                      · Logged in {member.login_count}{' '}
+                      {member.login_count === 1 ? 'time' : 'times'}
+                      {member.last_login_at
+                        ? ` · Last ${new Date(member.last_login_at).toLocaleString('en-US')}`
+                        : ''}
+                    </small>
+                  </div>
+                  <i className={member.active ? 'active' : 'inactive'}>
+                    {member.active ? 'Active' : 'Inactive'}
+                  </i>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => toggle(member)}
+                  >
+                    {member.active ? 'Deactivate' : 'Activate'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => startEditing(member)}
+                  >
+                    {isEditingThis ? 'Editing…' : 'Edit / reset password'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    className="deleteButton"
+                    onClick={() => remove(member)}
+                  >
+                    Remove
+                  </button>
+                </article>
+              );
+            })
           )}
         </div>
       </div>

@@ -44,7 +44,8 @@ export async function POST(request: Request) {
     id = clean(body?.id, 80),
     email = clean(body?.email, 240).toLowerCase(),
     name = clean(body?.name, 160),
-    password = clean(body?.password, 200),
+    rawPassword = typeof body?.password === 'string' ? body.password : '',
+    password = clean(rawPassword, 200),
     accessType = body?.access_type === 'temporary' ? 'temporary' : 'permanent',
     expiresAt = accessType === 'temporary' ? clean(body?.expires_at, 40) : '',
     notes = clean(body?.notes, 1000),
@@ -52,6 +53,11 @@ export async function POST(request: Request) {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !name)
     return Response.json(
       { error: "Enter the member's name and a valid email address." },
+      { status: 400 },
+    );
+  if (rawPassword.length > 0 && !password)
+    return Response.json(
+      { error: 'Password cannot be only whitespace.' },
       { status: 400 },
     );
   if (accessType === 'temporary' && !expiresAt)
@@ -118,7 +124,7 @@ export async function POST(request: Request) {
           .bind(email, name, active, accessType, expiresAt, notes, now, id)
           .run();
       }
-      return Response.json({ saved: true });
+      return Response.json({ saved: true, passwordUpdated: Boolean(password) });
     }
 
     const duplicate = await env.DB.prepare(
