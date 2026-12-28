@@ -26,15 +26,6 @@ export default async function Page() {
     <main className="adminPage">
       <div className="adminShell">
         <ProductBreadcrumb breadcrumbs={breadcrumbs} backbtn={true} />
-        <div className="adminHeading">
-          <div>
-            <h1>Bank Manager</h1>
-            <p>
-              Manage bank listings, protected full reports, and access codes.
-            </p>
-          </div>
-          <a href="/bank-directory">View public directory →</a>
-        </div>
         <BankManager initialBanks={banks} />
       </div>
     </main>

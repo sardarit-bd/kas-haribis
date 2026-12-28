@@ -1,5 +1,5 @@
 'use client';
-import { FormEvent, useMemo, useRef, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
   StructuredReportRenderer,
   INSTITUTIONAL_HOLDERS_TEMPLATE,
@@ -27,6 +27,7 @@ type Bank = {
   report_pdf_name?: string;
 };
 type AccessCode = { id: string; code_hint: string; created_at: string };
+
 const statuses = [
   ['kosher', 'Kosher'],
   ['mehudar', 'Mehudar'],
@@ -36,6 +37,7 @@ const statuses = [
   ['no-good', 'Not recommended'],
   ['lack-of-information', 'Insufficient information'],
 ];
+
 const emptyBank = (order: number): Bank => ({
   id: '',
   title: '',
@@ -62,34 +64,135 @@ export default function BankManager({
 }: {
   initialBanks: Bank[];
 }) {
-  const [banks, setBanks] = useState(initialBanks),
-    [editing, setEditing] = useState<Bank | null>(null),
-    [query, setQuery] = useState(''),
-    [message, setMessage] = useState(''),
-    [isError, setIsError] = useState(false),
-    [isSaving, setIsSaving] = useState(false);
-  const [codes, setCodes] = useState<AccessCode[]>([]),
-    [newCode, setNewCode] = useState(''),
-    [formVersion, setFormVersion] = useState(0),
-    [draftId, setDraftId] = useState<string>(() => crypto.randomUUID()),
-    [draftPdfFile, setDraftPdfFile] = useState<File | null>(null);
+  const [banks, setBanks] = useState(initialBanks);
+  const [editing, setEditing] = useState<Bank | null>(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+
+  // Filters & Pagination
+  const [query, setQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [typeFilter, setTypeFilter] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
+
+  // Feedback & Form state
+  const [pageMessage, setPageMessage] = useState('');
+  const [pageMessageError, setPageMessageError] = useState(false);
+  const [message, setMessage] = useState('');
+  const [isError, setIsError] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [codes, setCodes] = useState<AccessCode[]>([]);
+  const [newCode, setNewCode] = useState('');
+  const [formVersion, setFormVersion] = useState(0);
+  const [draftId, setDraftId] = useState<string>(() => crypto.randomUUID());
+  const [draftPdfFile, setDraftPdfFile] = useState<File | null>(null);
   const formRef = useRef<HTMLFormElement | null>(null);
-  const filtered = useMemo(
-    () =>
-      banks.filter((bank) =>
-        (bank.title + ' ' + bank.comment)
-          .toLowerCase()
-          .includes(query.toLowerCase()),
-      ),
-    [banks, query],
-  );
+
+  // Collapsible section state
+  const [openSections, setOpenSections] = useState({
+    basic: true,
+    reports: true,
+    sources: false,
+    display: false,
+  });
+
+  const institutionTypes = useMemo(() => {
+    const set = new Set<string>();
+    for (const b of banks) {
+      const t = (b.institution_type || '').trim();
+      if (t) set.add(t);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [banks]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return banks.filter((bank) => {
+      if (statusFilter && bank.status !== statusFilter) return false;
+      if (typeFilter && (bank.institution_type || '').trim() !== typeFilter)
+        return false;
+      if (q) {
+        const hay = `${bank.title} ${bank.comment} ${bank.institution_type} ${bank.website}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [banks, query, statusFilter, typeFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const paginatedBanks = useMemo(() => {
+    const start = (safePage - 1) * pageSize;
+    return filtered.slice(start, start + pageSize);
+  }, [filtered, safePage, pageSize]);
+
+  const hasActiveFilters = Boolean(query.trim() || statusFilter || typeFilter);
+
+  useEffect(() => {
+    setPage(1);
+  }, [query, statusFilter, typeFilter, pageSize]);
+
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        attemptCloseDrawer();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
   const value = editing || {
     ...emptyBank(banks.length + 1),
     id: draftId,
   };
+
+  function clearFilters() {
+    setQuery('');
+    setStatusFilter('');
+    setTypeFilter('');
+    setPage(1);
+  }
+
+  function resetDrawerState() {
+    setEditing(null);
+    setDraftPdfFile(null);
+    setHasUnsavedChanges(false);
+    setMessage('');
+    setIsError(false);
+    setNewCode('');
+    setCodes([]);
+    setDraftId(crypto.randomUUID());
+    setFormVersion((v) => v + 1);
+  }
+
+  function openAddDrawer() {
+    resetDrawerState();
+    setOpenSections({ basic: true, reports: true, sources: false, display: false });
+    setDrawerOpen(true);
+  }
+
+  function attemptCloseDrawer() {
+    if (isSaving) return;
+    if (hasUnsavedChanges || draftPdfFile) {
+      const ok =
+        typeof window !== 'undefined'
+          ? window.confirm(
+              'You have unsaved changes. Are you sure you want to close without saving?',
+            )
+          : true;
+      if (!ok) return;
+    }
+    setDrawerOpen(false);
+    resetDrawerState();
+  }
+
   async function reload(): Promise<Bank[] | null> {
     try {
-      const response = await fetch('/api/banks');
+      const response = await fetch('/api/banks', { cache: 'no-store' });
       if (!response.ok) return null;
       const result = (await response.json()) as { banks: Bank[] };
       if (Array.isArray(result?.banks)) {
@@ -101,6 +204,7 @@ export default function BankManager({
     }
     return null;
   }
+
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -168,7 +272,9 @@ export default function BankManager({
           } as Bank);
           setEditing(targetBank);
           setIsError(true);
-          setMessage(`Bank record saved, but logo upload failed: ${logoResult.error || 'Upload failed'}. The record is open in Edit mode so you can re-select the logo and retry.`);
+          setMessage(
+            `Bank record saved, but logo upload failed: ${logoResult.error || 'Upload failed'}. The record is open in Edit mode so you can re-select the logo and retry.`,
+          );
           setIsSaving(false);
           return;
         }
@@ -202,28 +308,16 @@ export default function BankManager({
           } as Bank);
           setEditing(targetBank);
           setIsError(true);
-          setMessage(`Bank record saved, but PDF report upload failed: ${pdfResult.error || 'Upload failed'}. The record is open in Edit mode so you can re-select the PDF and retry.`);
+          setMessage(
+            `Bank record saved, but PDF report upload failed: ${pdfResult.error || 'Upload failed'}. The record is open in Edit mode so you can re-select the PDF and retry.`,
+          );
           setIsSaving(false);
           return;
         }
         pdfUploaded = true;
       }
 
-      const updatedBanks = await reload();
-      const loadedBank = updatedBanks?.find((b) => b.id === bankId);
-      const targetBank: Bank = {
-        ...(editing || emptyBank(banks.length + 1)),
-        ...data,
-        id: bankId,
-        ...(loadedBank || {}),
-        ...(pdfUploaded && pdfFile
-          ? {
-              report_pdf_key: loadedBank?.report_pdf_key || `bank-reports/${bankId}/report.pdf`,
-              report_pdf_name: loadedBank?.report_pdf_name || pdfFile.name,
-            }
-          : {}),
-      };
-
+      await reload();
       if (pdfUploaded && pdfFile) {
         setBanks((prev) =>
           prev.map((b) =>
@@ -238,36 +332,23 @@ export default function BankManager({
         );
       }
 
-      // Reset file inputs so previously selected files aren't re-submitted on next save
       const pdfInput = form.elements.namedItem('report_pdf_file') as HTMLInputElement | null;
       if (pdfInput) pdfInput.value = '';
       const logoInput = form.elements.namedItem('logo_file') as HTMLInputElement | null;
       if (logoInput) logoInput.value = '';
-      setDraftPdfFile(null);
 
-      if (isNew) {
-        // Keep newly created bank open in Edit mode
-        setEditing(targetBank);
-        setDraftId(crypto.randomUUID()); // Reset draftId for the next new bank
-        loadCodes(bankId);
-        setNewCode('');
-        setIsError(false);
-        const extras: string[] = [];
-        if (pdfUploaded) extras.push('PDF document attached.');
-        if (logoUploaded) extras.push('Logo uploaded.');
-        extras.push('The record is open in Edit mode.');
-        setMessage(`✓ Bank created successfully. ${extras.join(' ')}`);
-      } else {
-        // Preserve existing behavior for updating existing bank records
-        form.reset();
-        setEditing(null);
-        setFormVersion((v) => v + 1);
-        setIsError(false);
-        const extras: string[] = [];
-        if (pdfUploaded) extras.push('PDF document updated.');
-        if (logoUploaded) extras.push('Logo updated.');
-        setMessage(`✓ Bank and report updated successfully.${extras.length ? ' ' + extras.join(' ') : ''}`);
-      }
+      const extras: string[] = [];
+      if (pdfUploaded) extras.push('PDF document attached.');
+      if (logoUploaded) extras.push('Logo uploaded.');
+
+      setDrawerOpen(false);
+      resetDrawerState();
+      setPageMessageError(false);
+      setPageMessage(
+        isNew
+          ? `Bank "${String(data.title || '').trim()}" created successfully.${extras.length ? ' ' + extras.join(' ') : ''}`
+          : `Bank "${String(data.title || '').trim()}" updated successfully.${extras.length ? ' ' + extras.join(' ') : ''}`,
+      );
     } catch (err: any) {
       setIsError(true);
       setMessage(err?.message || 'A network error occurred while saving the bank.');
@@ -275,6 +356,7 @@ export default function BankManager({
       setIsSaving(false);
     }
   }
+
   async function remove(bank: Bank) {
     if (!confirm(`Remove ${bank.title} from the bank directory?`)) return;
     try {
@@ -287,17 +369,20 @@ export default function BankManager({
         deleted?: boolean;
       };
       if (!response.ok || !result.deleted) {
-        setIsError(true);
-        setMessage(result.error || 'The bank could not be removed.');
+        setPageMessageError(true);
+        setPageMessage(result.error || 'The bank could not be removed.');
         return;
       }
-      setIsError(false);
+      setPageMessageError(false);
       setBanks((current) => current.filter((item) => item.id !== bank.id));
-      if (editing?.id === bank.id) setEditing(null);
-      setMessage(`✓ ${bank.title} was removed.`);
+      if (editing?.id === bank.id) {
+        setDrawerOpen(false);
+        resetDrawerState();
+      }
+      setPageMessage(`${bank.title} was removed from the directory.`);
     } catch (err: any) {
-      setIsError(true);
-      setMessage(`The bank could not be removed: ${err?.message || 'Network error'}`);
+      setPageMessageError(true);
+      setPageMessage(`The bank could not be removed: ${err?.message || 'Network error'}`);
     }
   }
 
@@ -317,18 +402,20 @@ export default function BankManager({
         setEditing((prev) => (prev ? { ...prev, report_pdf_key: '', report_pdf_name: '' } : null));
       }
       setIsError(false);
-      setMessage('✓ Attached PDF removed.');
+      setMessage('Attached PDF removed.');
     } catch (err: any) {
       setIsError(true);
       setMessage(err.message || 'Error removing PDF.');
     }
   }
+
   async function loadCodes(bankId: string) {
     const result = (await fetch(
       `/api/admin/bank-report-codes?bankId=${encodeURIComponent(bankId)}`,
     ).then((response) => response.json())) as { codes?: AccessCode[] };
     setCodes(result.codes || []);
   }
+
   async function createCode() {
     if (!editing) return;
     setNewCode('');
@@ -339,15 +426,16 @@ export default function BankManager({
     });
     const result = (await response.json()) as { code?: string; error?: string };
     if (!response.ok || !result.code) {
+      setIsError(true);
       setMessage(result.error || 'The access code could not be created.');
       return;
     }
     setNewCode(result.code);
-    setMessage(
-      'New access code created. Copy it now and give it to the visitor.',
-    );
+    setIsError(false);
+    setMessage('New access code created. Copy it now and give it to the visitor.');
     loadCodes(editing.id);
   }
+
   async function removeCode(id: string) {
     if (!confirm('Remove this access code? It will stop working immediately.'))
       return;
@@ -356,8 +444,8 @@ export default function BankManager({
     });
     if (editing) loadCodes(editing.id);
   }
+
   function edit(bank: Bank) {
-    if (editing?.id === bank.id) return;
     if (draftPdfFile) {
       const confirmDiscard =
         typeof window !== 'undefined'
@@ -368,619 +456,291 @@ export default function BankManager({
       if (!confirmDiscard) return;
     }
     setDraftPdfFile(null);
-    const pdfInput = formRef.current?.elements.namedItem('report_pdf_file') as HTMLInputElement | null;
+    const pdfInput = formRef.current?.elements.namedItem(
+      'report_pdf_file',
+    ) as HTMLInputElement | null;
     if (pdfInput) pdfInput.value = '';
-    const logoInput = formRef.current?.elements.namedItem('logo_file') as HTMLInputElement | null;
+    const logoInput = formRef.current?.elements.namedItem(
+      'logo_file',
+    ) as HTMLInputElement | null;
     if (logoInput) logoInput.value = '';
-
+    setHasUnsavedChanges(false);
     setEditing(bank);
     setMessage('');
     setIsError(false);
     setNewCode('');
+    setOpenSections({ basic: true, reports: true, sources: true, display: false });
     loadCodes(bank.id);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setDrawerOpen(true);
+  }
+
+  function toggleSection(key: keyof typeof openSections) {
+    setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
   }
 
   return (
-    <div className="bankAdminLayout">
-      <section className="bankEditorCard">
-        <div className="bankEditorHeading">
-          <div>
-            <p className="eyebrow gold">{editing ? 'EDIT BANK' : 'NEW BANK'}</p>
-            <h2>{editing ? editing.title : 'Add a bank or lender'}</h2>
-          </div>
-          {editing && (
-            <button
-              type="button"
-              onClick={() => {
-                if (draftPdfFile) {
-                  const confirmDiscard =
-                    typeof window !== 'undefined'
-                      ? window.confirm(
-                          `You have selected a PDF ("${draftPdfFile.name}") that has not been saved yet. Leaving edit mode will discard this selection. Do you want to proceed?`,
-                        )
-                      : true;
-                  if (!confirmDiscard) return;
-                }
-                setEditing(null);
-                setDraftPdfFile(null);
-                const pdfInput = formRef.current?.elements.namedItem('report_pdf_file') as HTMLInputElement | null;
-                if (pdfInput) pdfInput.value = '';
-                const logoInput = formRef.current?.elements.namedItem('logo_file') as HTMLInputElement | null;
-                if (logoInput) logoInput.value = '';
-                setDraftId(crypto.randomUUID());
-                setMessage('');
-                setIsError(false);
-              }}
-            >
-              ← Back to add bank
-            </button>
-          )}
+    <div className="space-y-6">
+      {/* Clean Bank Manager Header */}
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-b border-slate-200 pb-5">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+            Bank Manager
+          </h1>
+          <p className="mt-1 text-sm text-slate-600">
+            Manage bank listings, protected full reports, and access codes.
+          </p>
         </div>
-        <form ref={formRef} key={editing ? editing.id : `draft-${draftId}-${formVersion}`} onSubmit={save}>
-          <input type="hidden" name="id" value={value.id} />
-          <input type="hidden" name="logo_url" value={value.logo_url || ''} />
-          <input type="hidden" name="report_pdf_key" value={value.report_pdf_key || ''} />
-          <input type="hidden" name="report_pdf_name" value={value.report_pdf_name || ''} />
-          <div className="bankFormGrid">
-            <label>
-              Bank or institution name
-              <input
-                name="title"
-                defaultValue={value.title}
-                required
-                placeholder="Enter the full bank name"
-              />
-            </label>
-            <label>
-              Institution type
-              <input
-                name="institution_type"
-                defaultValue={value.institution_type}
-                placeholder="Public bank, private lender…"
-              />
-            </label>
-            <label>
-              Directory status
-              <select name="status" defaultValue={value.status}>
-                {statuses.map(([key, label]) => (
-                  <option value={key} key={key}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Institution website
-              <input
-                name="website"
-                type="url"
-                defaultValue={value.website}
-                placeholder="https://…"
-              />
-            </label>
-          </div>
-          <label>
-            Comment shown with this bank
-            <textarea
-              name="comment"
-              rows={3}
-              defaultValue={value.comment}
-              placeholder="Add a special note, warning, clarification, or current update."
-            />
-            <small>
-              This comment will appear publicly when visitors open this bank.
-            </small>
-          </label>
-
-          <FullReportEditor
-            defaultValue={value.full_report}
-            bankId={editing ? editing.id : ''}
-            bankTitle={editing ? editing.title : ''}
-            pdfKey={editing ? editing.report_pdf_key : ''}
-            pdfName={editing ? editing.report_pdf_name : ''}
-            draftPdfFile={draftPdfFile}
-            onDraftPdfChange={(file) => {
-              setDraftPdfFile(file);
-              const pdfInput = formRef.current?.elements.namedItem('report_pdf_file') as HTMLInputElement | null;
-              if (pdfInput) {
-                if (!file) {
-                  pdfInput.value = '';
-                } else if (typeof DataTransfer !== 'undefined') {
-                  try {
-                    const dt = new DataTransfer();
-                    dt.items.add(file);
-                    pdfInput.files = dt.files;
-                  } catch {}
-                }
-              }
-            }}
-            onPdfChange={(key, name) => {
-              setEditing((prev) =>
-                prev ? { ...prev, report_pdf_key: key, report_pdf_name: name } : null,
-              );
-              reload();
-            }}
-          />
-
-          <label>
-            Research summary
-            <textarea
-              name="summary"
-              rows={5}
-              defaultValue={value.summary}
-              placeholder="Enter the research findings or Heter Iska information."
-            />
-          </label>
-          <label>
-            Ownership and control research
-            <textarea
-              name="ownership_details"
-              rows={4}
-              defaultValue={value.ownership_details}
-            />
-          </label>
-          <label>
-            Heter Iska details
-            <textarea
-              name="iska_details"
-              rows={4}
-              defaultValue={value.iska_details}
-            />
-          </label>
-          <label>
-            Source links
-            <textarea
-              name="source_urls"
-              rows={3}
-              defaultValue={value.source_urls}
-            />
-          </label>
-          <label>
-            Private administrator notes
-            <textarea
-              name="internal_notes"
-              rows={3}
-              defaultValue={value.internal_notes}
-            />
-          </label>
-
-          {/* Official Source PDF Document Attachment Card */}
-          <div
-            className="pdfAttachmentSection"
-            style={{
-              margin: '18px 0',
-              padding: '16px',
-              background: '#f8fafc',
-              border: '1px solid #cbd5e1',
-              borderRadius: '8px',
-            }}
+        <div className="flex flex-wrap items-center gap-3">
+          <a
+            href="/bank-directory"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors"
           >
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                marginBottom: '8px',
-              }}
-            >
-              <strong style={{ fontSize: '13px', color: '#1e293b' }}>
-                Official Source Document (Original PDF)
-              </strong>
-              {value.report_pdf_key && (
-                <span
-                  style={{
-                    fontSize: '11px',
-                    background: '#dbeafe',
-                    color: '#1e40af',
-                    padding: '2px 8px',
-                    borderRadius: '4px',
-                    fontWeight: 'bold',
-                  }}
-                >
-                  PDF ATTACHED
-                </span>
-              )}
-            </div>
-
-            {value.report_pdf_key ? (
-              <div
-                style={{
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '10px',
-                }}
-              >
-                <div style={{ fontSize: '13px', color: '#334155' }}>
-                  📄 <strong>{value.report_pdf_name || 'Attached PDF Document'}</strong>
-                </div>
-                <div style={{ display: 'flex', gap: '8px' }}>
-                  <a
-                    href={`/api/bank-report-pdf?bankId=${encodeURIComponent(value.id)}&download=1`}
-                    target="_blank"
-                    rel="noreferrer"
-                    style={{
-                      padding: '4px 10px',
-                      fontSize: '12px',
-                      background: '#ffffff',
-                      border: '1px solid #cbd5e1',
-                      borderRadius: '4px',
-                      color: '#0f172a',
-                      textDecoration: 'none',
-                      fontWeight: 600,
-                    }}
-                  >
-                    Download / View ↗
-                  </a>
-                  <button
-                    type="button"
-                    onClick={() => removePdf(value.id)}
-                    style={{
-                      padding: '4px 10px',
-                      fontSize: '12px',
-                      background: '#fee2e2',
-                      border: '1px solid #fecaca',
-                      borderRadius: '4px',
-                      color: '#b91c1c',
-                      cursor: 'pointer',
-                      fontWeight: 600,
-                    }}
-                  >
-                    Remove PDF
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <p style={{ margin: '0 0 10px 0', fontSize: '12px', color: '#64748b' }}>
-                No original PDF attached yet. Attach the official source PDF document to preserve complex vector charts, analyst signatures, and original formatting.
-              </p>
-            )}
-
-            <label
-              style={{
-                display: 'block',
-                marginTop: value.report_pdf_key ? '12px' : '4px',
-              }}
-            >
-              <span
-                style={{
-                  fontSize: '12px',
-                  fontWeight: 600,
-                  color: '#475569',
-                  display: 'block',
-                  marginBottom: '4px',
-                }}
-              >
-                {value.report_pdf_key ? 'Replace Attached PDF (max 25 MB):' : 'Attach PDF Document (max 25 MB):'}
-              </span>
-              <input
-                name="report_pdf_file"
-                type="file"
-                accept="application/pdf"
-                style={{ fontSize: '12px' }}
-                onChange={(e) => {
-                  const f = e.target.files?.[0] || null;
-                  setDraftPdfFile(f);
-                }}
-              />
-              {draftPdfFile && (
-                <div
-                  style={{
-                    marginTop: '6px',
-                    padding: '6px 10px',
-                    background: '#fef3c7',
-                    border: '1px solid #fde68a',
-                    borderRadius: '4px',
-                    fontSize: '11px',
-                    color: '#92400e',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                  }}
-                >
-                  <span>
-                    Selected for upload: <strong>{draftPdfFile.name}</strong> ({(draftPdfFile.size / (1024 * 1024)).toFixed(1)} MB)
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDraftPdfFile(null);
-                      const pdfInput = formRef.current?.elements.namedItem('report_pdf_file') as HTMLInputElement | null;
-                      if (pdfInput) pdfInput.value = '';
-                    }}
-                    style={{
-                      background: 'none',
-                      border: 'none',
-                      color: '#b91c1c',
-                      fontWeight: 600,
-                      cursor: 'pointer',
-                      fontSize: '11px',
-                      textDecoration: 'underline',
-                    }}
-                  >
-                    Cancel selection
-                  </button>
-                </div>
-              )}
-              <small style={{ display: 'block', color: '#64748b', marginTop: '4px', fontSize: '11px' }}>
-                Official source PDF is available in the public report as a downloadable document and embedded in the Original PDF Viewer tab.
-              </small>
-            </label>
-          </div>
-          <div className="bankFormGrid compactFields">
-            <label>
-              Researcher
-              <input name="researcher" defaultValue={value.researcher} />
-            </label>
-            <label>
-              Last updated date
-              <input
-                name="last_updated"
-                type="date"
-                defaultValue={value.last_updated}
-              />
-              <small>This date will be displayed publicly.</small>
-            </label>
-            <label>
-              Display order
-              <input
-                name="sort_order"
-                type="number"
-                min="0"
-                defaultValue={value.sort_order}
-              />
-            </label>
-          </div>
-          <label className="logoUploadField" style={{ display: 'block', marginTop: '16px' }}>
-            Bank or Lender Logo / Image
-            <input
-              name="logo_file"
-              type="file"
-              accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
-            />
-            <small style={{ display: 'block', color: '#64748b', fontSize: '12px', marginTop: '4px' }}>
-              Upload logo image (PNG, JPG, WebP, SVG). Will be displayed in admin table and public cards.
-            </small>
-          </label>
-          {value.logo_url && (
-            <div className="logoPreviewBox" style={{ display: 'flex', alignItems: 'center', gap: '12px', margin: '14px 0', padding: '12px', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '6px' }}>
-              <img
-                className="adminLogoPreview"
-                src={value.logo_url}
-                alt="Current institution logo"
-                style={{ width: '48px', height: '48px', objectFit: 'contain', background: '#fff', padding: '4px', border: '1px solid #cbd5e1', borderRadius: '6px' }}
-              />
-              <div>
-                <strong style={{ fontSize: '13px', color: '#1e293b' }}>Current Logo</strong>
-                <small style={{ display: 'block', color: '#64748b', fontSize: '11px', wordBreak: 'break-all' }}>{value.logo_url}</small>
-              </div>
-            </div>
-          )}
-          <div className="editFormActions">
-            <button className="primary" disabled={isSaving}>
-              {isSaving ? 'Saving…' : editing ? 'Save bank changes' : 'Add bank'}
-            </button>
-            {editing && (
-              <button
-                className="cancelEditButton"
-                type="button"
-                disabled={isSaving}
-                onClick={() => {
-                  setEditing(null);
-                  setDraftPdfFile(null);
-                  setDraftId(crypto.randomUUID());
-                  setMessage('');
-                  setIsError(false);
-                }}
-              >
-                Cancel editing
-              </button>
-            )}
-          </div>
-        </form>
-        {message && (
-          <div
-            role="alert"
-            className={isError ? 'adminErrorMessage' : 'adminSaveMessage'}
-            style={
-              isError
-                ? {
-                    padding: '12px 16px',
-                    background: '#fef2f2',
-                    color: '#991b1b',
-                    borderLeft: '4px solid #ef4444',
-                    borderRadius: '4px',
-                    margin: '16px 0',
-                    fontSize: '14px',
-                    fontWeight: 500,
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '8px',
-                  }
-                : {
-                    padding: '12px 16px',
-                    background: '#eff8f0',
-                    color: '#2b6f3b',
-                    borderLeft: '4px solid #4e9660',
-                    borderRadius: '4px',
-                    margin: '16px 0',
-                    fontSize: '14px',
-                    fontWeight: 500,
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '8px',
-                  }
-            }
-          >
-            <span style={{ fontSize: '16px', lineHeight: 1 }}>{isError ? '⚠️' : '✓'}</span>
-            <span>{message}</span>
-          </div>
-        )}
-        {editing && (
-          <section className="bankCodeManager">
-            <div>
-              <h3>Full report access codes</h3>
-              <p>
-                Create a free-access code to give to a specific visitor. Codes
-                can be removed at any time.
-              </p>
-            </div>
-            <button className="primary" type="button" onClick={createCode}>
-              Generate new code
-            </button>
-            {newCode && (
-              <div className="newAccessCode">
-                <small>NEW CODE — COPY NOW</small>
-                <strong>{newCode}</strong>
-                <button
-                  type="button"
-                  onClick={() => navigator.clipboard.writeText(newCode)}
-                >
-                  Copy code
-                </button>
-              </div>
-            )}
-            <div className="accessCodeList">
-              {codes.length === 0 ? (
-                <p>No access codes created for this bank.</p>
-              ) : (
-                codes.map((code) => (
-                  <article key={code.id}>
-                    <span>
-                      <b>{code.code_hint}</b>
-                      <small>
-                        Created{' '}
-                        {new Date(code.created_at).toLocaleDateString('en-US')}
-                      </small>
-                    </span>
-                    <button type="button" onClick={() => removeCode(code.id)}>
-                      Remove
-                    </button>
-                  </article>
-                ))
-              )}
-            </div>
-          </section>
-        )}
-      </section>
-      <section className="bankAdminList">
-        <div className="bankListHeader">
-          <div>
-            <h2>All banks and institutions</h2>
-            <span>{banks.length} directory records</span>
-          </div>
+            <span>View public directory</span>
+            <span aria-hidden="true">→</span>
+          </a>
           <button
-            className="primary"
-            onClick={() => {
-              setEditing(null);
-              setMessage('');
-              setIsError(false);
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
+            type="button"
+            onClick={openAddDrawer}
+            className="inline-flex items-center gap-2 rounded-lg bg-[#102a43] px-4 py-2 text-sm font-semibold text-white shadow-xs hover:bg-[#173f5f] focus:outline-none focus:ring-2 focus:ring-amber-500 focus:ring-offset-2 transition-colors cursor-pointer"
           >
-            + Add new bank
+            <span className="text-amber-400 font-bold text-base leading-none">+</span>
+            <span>Add New Bank</span>
           </button>
         </div>
-        <label className="bankAdminSearch">
-          Search banks or comments
-          <input
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Type a bank name…"
-          />
-        </label>
-        <div className="bankAdminTableWrapper" style={{ overflowX: 'auto', marginTop: '16px' }}>
-          {filtered.length === 0 ? (
-            <div className="emptyState">
-              <b>No banks found</b>
-              <p>Try a different search.</p>
+      </div>
+
+      {/* Page-level Success / Error Banner */}
+      {pageMessage && (
+        <div
+          role={pageMessageError ? 'alert' : 'status'}
+          className={`flex items-center justify-between gap-3 rounded-lg border px-4 py-3 text-sm font-medium ${
+            pageMessageError
+              ? 'border-red-200 bg-red-50 text-red-800'
+              : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            <span>{pageMessageError ? '⚠️' : '✓'}</span>
+            <span>{pageMessage}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setPageMessage('')}
+            aria-label="Dismiss notification"
+            className="text-xs font-semibold opacity-70 hover:opacity-100 cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {/* Primary Content: Bank Directory Card */}
+      <section className="rounded-xl border border-slate-200 bg-white shadow-xs overflow-hidden">
+        {/* Filter & Search Toolbar */}
+        <div className="border-b border-slate-200 bg-slate-50/70 p-4">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+            <div className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500 mb-1">
+                  Search Directory
+                </label>
+                <input
+                  type="search"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Search by bank name, comment, or type…"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500 mb-1">
+                  Status
+                </label>
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500"
+                >
+                  <option value="">All statuses</option>
+                  {statuses.map(([key, label]) => (
+                    <option key={key} value={key}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500 mb-1">
+                  Institution Type
+                </label>
+                <select
+                  value={typeFilter}
+                  onChange={(e) => setTypeFilter(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500"
+                >
+                  <option value="">All types</option>
+                  {institutionTypes.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 lg:justify-end">
+              <span className="text-xs font-medium text-slate-500 whitespace-nowrap">
+                {filtered.length === banks.length
+                  ? `${banks.length} total banks`
+                  : `${filtered.length} of ${banks.length} banks`}
+              </span>
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={clearFilters}
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  Clear filters
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Responsive Bank Table */}
+        <div className="overflow-x-auto">
+          {paginatedBanks.length === 0 ? (
+            <div className="px-6 py-14 text-center">
+              <p className="text-base font-semibold text-slate-900">No banks found</p>
+              <p className="mt-1 text-sm text-slate-500">
+                {hasActiveFilters
+                  ? 'Try adjusting or clearing your search and filter criteria.'
+                  : 'Get started by adding your first bank to the directory.'}
+              </p>
+              {hasActiveFilters ? (
+                <button
+                  type="button"
+                  onClick={clearFilters}
+                  className="mt-4 inline-flex items-center rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  Clear filters
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={openAddDrawer}
+                  className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[#102a43] px-4 py-2 text-sm font-semibold text-white hover:bg-[#173f5f] cursor-pointer"
+                >
+                  <span>+ Add New Bank</span>
+                </button>
+              )}
             </div>
           ) : (
-            <table className="adminBankTable" style={{ width: '100%', borderCollapse: 'collapse', background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '8px', overflow: 'hidden' }}>
+            <table className="w-full border-collapse text-left">
               <thead>
-                <tr style={{ background: '#f8fafc', borderBottom: '2px solid #e2e8f0', textAlign: 'left', fontSize: '12px', color: '#475569', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                  <th style={{ padding: '12px 16px', width: '64px' }}>Logo</th>
-                  <th style={{ padding: '12px 16px' }}>Bank / Institution</th>
-                  <th style={{ padding: '12px 16px' }}>Status</th>
-                  <th style={{ padding: '12px 16px' }}>Comment & Date</th>
-                  <th style={{ padding: '12px 16px' }}>Full Report</th>
-                  <th style={{ padding: '12px 16px', textAlign: 'right' }}>Actions</th>
+                <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  <th className="py-3 pl-4 pr-3 w-16">Logo</th>
+                  <th className="py-3 px-3">Bank / Institution</th>
+                  <th className="py-3 px-3">Type</th>
+                  <th className="py-3 px-3">Status</th>
+                  <th className="py-3 px-3">Comment & Updated</th>
+                  <th className="py-3 px-3">Reports</th>
+                  <th className="py-3 pl-3 pr-4 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody>
-                {filtered.map((bank) => (
-                  <tr key={bank.id} style={{ borderBottom: '1px solid #e2e8f0' }}>
-                    <td style={{ padding: '12px 16px', verticalAlign: 'middle' }}>
+              <tbody className="divide-y divide-slate-100 text-sm">
+                {paginatedBanks.map((bank) => (
+                  <tr
+                    key={bank.id}
+                    className="hover:bg-slate-50/80 transition-colors"
+                  >
+                    <td className="py-3 pl-4 pr-3 align-middle">
                       {bank.logo_url ? (
                         <img
                           src={bank.logo_url}
                           alt={bank.title}
-                          style={{ width: '44px', height: '44px', objectFit: 'contain', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '6px', padding: '2px' }}
+                          className="h-10 w-10 rounded-lg border border-slate-200 bg-white object-contain p-1"
                         />
                       ) : (
-                        <span
-                          style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '44px', height: '44px', background: '#102a43', color: '#ffffff', fontWeight: 'bold', fontSize: '18px', borderRadius: '6px' }}
-                        >
+                        <span className="inline-flex h-10 w-10 items-center justify-center rounded-lg bg-[#102a43] text-sm font-bold text-white">
                           {bank.title.charAt(0).toUpperCase()}
                         </span>
                       )}
                     </td>
-                    <td style={{ padding: '12px 16px', verticalAlign: 'middle' }}>
-                      <b style={{ display: 'block', fontSize: '15px', color: '#0f172a' }}>{bank.title}</b>
-                      {bank.institution_type && (
-                        <span style={{ fontSize: '12px', color: '#64748b', display: 'block', marginTop: '2px' }}>
-                          {bank.institution_type}
-                        </span>
-                      )}
+                    <td className="py-3 px-3 align-middle">
+                      <div className="font-semibold text-slate-900">
+                        {bank.title}
+                      </div>
                       {bank.website && (
                         <a
                           href={bank.website}
                           target="_blank"
                           rel="noreferrer"
-                          style={{ fontSize: '11px', color: '#c69b46', textDecoration: 'none', display: 'inline-block', marginTop: '2px' }}
+                          className="mt-0.5 inline-block text-xs font-medium text-amber-700 hover:text-amber-800 hover:underline"
                         >
                           Website ↗
                         </a>
                       )}
                     </td>
-                    <td style={{ padding: '12px 16px', verticalAlign: 'middle' }}>
+                    <td className="py-3 px-3 align-middle text-xs text-slate-600">
+                      {bank.institution_type || (
+                        <span className="text-slate-400">—</span>
+                      )}
+                    </td>
+                    <td className="py-3 px-3 align-middle">
                       <i className={`bankStatus status-${bank.status}`}>
-                        {statuses.find((status) => status[0] === bank.status)?.[1] || bank.status}
+                        {statuses.find((s) => s[0] === bank.status)?.[1] ||
+                          bank.status}
                       </i>
                     </td>
-                    <td style={{ padding: '12px 16px', verticalAlign: 'middle', maxWidth: '300px' }}>
-                      <p style={{ margin: 0, fontSize: '13px', color: '#334155', lineHeight: '1.4' }}>
-                        {bank.comment || <span style={{ color: '#94a3b8', fontStyle: 'italic' }}>No comment added</span>}
+                    <td className="py-3 px-3 align-middle max-w-xs">
+                      <p className="m-0 text-xs text-slate-700 line-clamp-2 leading-relaxed">
+                        {bank.comment || (
+                          <span className="italic text-slate-400">
+                            No comment
+                          </span>
+                        )}
                       </p>
                       {bank.last_updated && (
-                        <time style={{ display: 'block', fontSize: '11px', color: '#64748b', marginTop: '4px' }}>
-                          Updated: {new Date(`${bank.last_updated}T00:00:00`).toLocaleDateString('en-US')}
+                        <time className="mt-1 block text-[11px] text-slate-500">
+                          Updated{' '}
+                          {new Date(
+                            `${bank.last_updated}T00:00:00`,
+                          ).toLocaleDateString('en-US')}
                         </time>
                       )}
                     </td>
-                    <td style={{ padding: '12px 16px', verticalAlign: 'middle' }}>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                    <td className="py-3 px-3 align-middle">
+                      <div className="flex flex-col items-start gap-1">
                         {bank.full_report ? (
-                          <span className="reportReadyBadge" style={{ display: 'inline-block', fontSize: '11px', fontWeight: 'bold', padding: '3px 8px', background: '#fef3c7', color: '#92400e', border: '1px solid #fde68a', borderRadius: '4px' }}>
+                          <span className="inline-block rounded border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
                             $15 WEB REPORT
                           </span>
                         ) : null}
                         {bank.report_pdf_key ? (
-                          <span style={{ display: 'inline-block', fontSize: '11px', fontWeight: 'bold', padding: '3px 8px', background: '#e0f2fe', color: '#0369a1', border: '1px solid #bae6fd', borderRadius: '4px' }}>
+                          <span className="inline-block rounded border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-800">
                             📄 SOURCE PDF
                           </span>
                         ) : null}
                         {!bank.full_report && !bank.report_pdf_key && (
-                          <span style={{ fontSize: '12px', color: '#94a3b8' }}>—</span>
+                          <span className="text-xs text-slate-400">—</span>
                         )}
                       </div>
                     </td>
-                    <td style={{ padding: '12px 16px', verticalAlign: 'middle', textAlign: 'right' }}>
-                      <div className="bankRowActions" style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
-                        <button onClick={() => edit(bank)}>Edit</button>
-                        <button className="deleteButton" onClick={() => remove(bank)}>
+                    <td className="py-3 pl-3 pr-4 align-middle text-right">
+                      <div className="inline-flex items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => edit(bank)}
+                          className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 hover:text-slate-900 transition-colors cursor-pointer"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => remove(bank)}
+                          className="rounded-md border border-red-200 bg-red-50 px-2.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100 transition-colors cursor-pointer"
+                        >
                           Remove
                         </button>
                       </div>
@@ -991,7 +751,604 @@ export default function BankManager({
             </table>
           )}
         </div>
+
+        {/* Pagination Footer */}
+        {filtered.length > 0 && (
+          <div className="flex flex-col gap-3 border-t border-slate-200 bg-slate-50/70 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-3 text-xs text-slate-600">
+              <span>
+                Showing{' '}
+                <strong className="text-slate-900">
+                  {(safePage - 1) * pageSize + 1}–
+                  {Math.min(safePage * pageSize, filtered.length)}
+                </strong>{' '}
+                of <strong className="text-slate-900">{filtered.length}</strong>
+              </span>
+              <label className="inline-flex items-center gap-1.5">
+                <span>Rows:</span>
+                <select
+                  value={pageSize}
+                  onChange={(e) => setPageSize(Number(e.target.value))}
+                  className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-800"
+                >
+                  <option value={25}>25</option>
+                  <option value={50}>50</option>
+                  <option value={100}>100</option>
+                </select>
+              </label>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={safePage <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              >
+                ← Previous
+              </button>
+              <span className="px-2 text-xs font-medium text-slate-600">
+                Page {safePage} of {totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={safePage >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              >
+                Next →
+              </button>
+            </div>
+          </div>
+        )}
       </section>
+
+      {/* Slide-Over Drawer for Add / Edit Bank */}
+      {drawerOpen && (
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-slate-900/50 backdrop-blur-[1px]"
+          role="dialog"
+          aria-modal="true"
+          aria-label={editing ? `Edit ${editing.title}` : 'Add New Bank'}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) attemptCloseDrawer();
+          }}
+        >
+          <div className="flex h-full w-full max-w-4xl flex-col bg-white shadow-2xl">
+            {/* Sticky Drawer Header */}
+            <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-6 py-4">
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-amber-700">
+                  {editing ? 'Edit Bank' : 'New Bank'}
+                </p>
+                <h2 className="text-lg font-bold text-slate-900">
+                  {editing ? editing.title : 'Add a bank or lender'}
+                </h2>
+              </div>
+              <div className="flex items-center gap-2">
+                {editing && (
+                  <button
+                    type="button"
+                    disabled={isSaving}
+                    onClick={() => {
+                      if (hasUnsavedChanges || draftPdfFile) {
+                        const ok =
+                          typeof window !== 'undefined'
+                            ? window.confirm(
+                                'You have unsaved changes. Switch to adding a new bank and discard them?',
+                              )
+                            : true;
+                        if (!ok) return;
+                      }
+                      setDraftPdfFile(null);
+                      const pdfInput = formRef.current?.elements.namedItem(
+                        'report_pdf_file',
+                      ) as HTMLInputElement | null;
+                      if (pdfInput) pdfInput.value = '';
+                      const logoInput = formRef.current?.elements.namedItem(
+                        'logo_file',
+                      ) as HTMLInputElement | null;
+                      if (logoInput) logoInput.value = '';
+                      resetDrawerState();
+                    }}
+                    className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-colors cursor-pointer"
+                  >
+                    ← Back to add bank
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={attemptCloseDrawer}
+                  disabled={isSaving}
+                  aria-label="Close drawer"
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-colors cursor-pointer"
+                >
+                  ✕ Close
+                </button>
+              </div>
+            </div>
+
+            {/* Scrollable Drawer Body */}
+            <div className="flex-1 overflow-y-auto px-6 py-5">
+              {message && (
+                <div
+                  role="alert"
+                  className={`mb-5 flex items-center gap-2 rounded-lg border-l-4 px-4 py-3 text-sm font-medium ${
+                    isError
+                      ? 'border-red-500 bg-red-50 text-red-900'
+                      : 'border-emerald-500 bg-emerald-50 text-emerald-900'
+                  }`}
+                >
+                  <span>{isError ? '⚠️' : '✓'}</span>
+                  <span>{message}</span>
+                </div>
+              )}
+
+              <form
+                id="bank-drawer-form"
+                ref={formRef}
+                key={editing ? editing.id : `draft-${draftId}-${formVersion}`}
+                onSubmit={save}
+                onChange={() => setHasUnsavedChanges(true)}
+                className="space-y-5"
+              >
+                <input type="hidden" name="id" value={value.id} />
+                <input type="hidden" name="logo_url" value={value.logo_url || ''} />
+                <input type="hidden" name="report_pdf_key" value={value.report_pdf_key || ''} />
+                <input type="hidden" name="report_pdf_name" value={value.report_pdf_name || ''} />
+
+                {/* Section 1: Basic Information */}
+                <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => toggleSection('basic')}
+                    className="flex w-full items-center justify-between bg-slate-50 px-4 py-3 text-left text-sm font-semibold text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
+                  >
+                    <span>1. Basic Information</span>
+                    <span className="text-xs text-slate-500">
+                      {openSections.basic ? '▾ Hide' : '▸ Show'}
+                    </span>
+                  </button>
+                  <div className={openSections.basic ? 'p-4 space-y-4' : 'hidden'}>
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      <label className="block text-sm font-medium text-slate-700">
+                        Bank or institution name
+                        <input
+                          name="title"
+                          defaultValue={value.title}
+                          required
+                          placeholder="Enter the full bank name"
+                          className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500"
+                        />
+                      </label>
+                      <label className="block text-sm font-medium text-slate-700">
+                        Institution type
+                        <input
+                          name="institution_type"
+                          defaultValue={value.institution_type}
+                          placeholder="Public bank, private lender…"
+                          className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500"
+                        />
+                      </label>
+                      <label className="block text-sm font-medium text-slate-700">
+                        Directory status
+                        <select
+                          name="status"
+                          defaultValue={value.status}
+                          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500"
+                        >
+                          {statuses.map(([key, label]) => (
+                            <option value={key} key={key}>
+                              {label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="block text-sm font-medium text-slate-700">
+                        Institution website
+                        <input
+                          name="website"
+                          type="url"
+                          defaultValue={value.website}
+                          placeholder="https://…"
+                          className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500"
+                        />
+                      </label>
+                    </div>
+                    <label className="block text-sm font-medium text-slate-700">
+                      Comment shown with this bank
+                      <textarea
+                        name="comment"
+                        rows={3}
+                        defaultValue={value.comment}
+                        placeholder="Add a special note, warning, clarification, or current update."
+                        className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500"
+                      />
+                      <small className="mt-1 block text-xs text-slate-500">
+                        This comment will appear publicly when visitors open this bank.
+                      </small>
+                    </label>
+                  </div>
+                </div>
+
+                {/* Section 2: Research & Reports */}
+                <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => toggleSection('reports')}
+                    className="flex w-full items-center justify-between bg-slate-50 px-4 py-3 text-left text-sm font-semibold text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
+                  >
+                    <span>2. Research & Reports</span>
+                    <span className="text-xs text-slate-500">
+                      {openSections.reports ? '▾ Hide' : '▸ Show'}
+                    </span>
+                  </button>
+                  <div className={openSections.reports ? 'p-4 space-y-4' : 'hidden'}>
+                    <FullReportEditor
+                      defaultValue={value.full_report}
+                      bankId={editing ? editing.id : ''}
+                      bankTitle={editing ? editing.title : ''}
+                      pdfKey={editing ? editing.report_pdf_key : ''}
+                      pdfName={editing ? editing.report_pdf_name : ''}
+                      draftPdfFile={draftPdfFile}
+                      onDraftPdfChange={(file) => {
+                        setDraftPdfFile(file);
+                        setHasUnsavedChanges(true);
+                        const pdfInput = formRef.current?.elements.namedItem(
+                          'report_pdf_file',
+                        ) as HTMLInputElement | null;
+                        if (pdfInput) {
+                          if (!file) {
+                            pdfInput.value = '';
+                          } else if (typeof DataTransfer !== 'undefined') {
+                            try {
+                              const dt = new DataTransfer();
+                              dt.items.add(file);
+                              pdfInput.files = dt.files;
+                            } catch {}
+                          }
+                        }
+                      }}
+                      onPdfChange={(key, name) => {
+                        setEditing((prev) =>
+                          prev
+                            ? { ...prev, report_pdf_key: key, report_pdf_name: name }
+                            : null,
+                        );
+                        reload();
+                      }}
+                    />
+                    <label className="block text-sm font-medium text-slate-700">
+                      Research summary
+                      <textarea
+                        name="summary"
+                        rows={4}
+                        defaultValue={value.summary}
+                        placeholder="Enter the research findings or Heter Iska information."
+                        className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500"
+                      />
+                    </label>
+                    <label className="block text-sm font-medium text-slate-700">
+                      Ownership and control research
+                      <textarea
+                        name="ownership_details"
+                        rows={4}
+                        defaultValue={value.ownership_details}
+                        className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500"
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                {/* Section 3: Sources & Documentation */}
+                <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => toggleSection('sources')}
+                    className="flex w-full items-center justify-between bg-slate-50 px-4 py-3 text-left text-sm font-semibold text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
+                  >
+                    <span>3. Sources & Documentation</span>
+                    <span className="text-xs text-slate-500">
+                      {openSections.sources ? '▾ Hide' : '▸ Show'}
+                    </span>
+                  </button>
+                  <div className={openSections.sources ? 'p-4 space-y-4' : 'hidden'}>
+                    <label className="block text-sm font-medium text-slate-700">
+                      Heter Iska details
+                      <textarea
+                        name="iska_details"
+                        rows={3}
+                        defaultValue={value.iska_details}
+                        className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500"
+                      />
+                    </label>
+                    <label className="block text-sm font-medium text-slate-700">
+                      Source links
+                      <textarea
+                        name="source_urls"
+                        rows={3}
+                        defaultValue={value.source_urls}
+                        className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500"
+                      />
+                    </label>
+                    <label className="block text-sm font-medium text-slate-700">
+                      Private administrator notes
+                      <textarea
+                        name="internal_notes"
+                        rows={3}
+                        defaultValue={value.internal_notes}
+                        className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500"
+                      />
+                    </label>
+
+                    {/* Official Source PDF Document Attachment Card */}
+                    <div className="pdfAttachmentSection rounded-lg border border-slate-300 bg-slate-50 p-4">
+                      <div className="mb-2 flex items-center justify-between">
+                        <strong className="text-xs font-bold text-slate-800">
+                          Official Source Document (Original PDF)
+                        </strong>
+                        {value.report_pdf_key && (
+                          <span className="rounded bg-blue-100 px-2 py-0.5 text-[11px] font-bold text-blue-800">
+                            PDF ATTACHED
+                          </span>
+                        )}
+                      </div>
+
+                      {value.report_pdf_key ? (
+                        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                          <div className="text-xs text-slate-700">
+                            📄 <strong>{value.report_pdf_name || 'Attached PDF Document'}</strong>
+                          </div>
+                          <div className="flex gap-2">
+                            <a
+                              href={`/api/bank-report-pdf?bankId=${encodeURIComponent(value.id)}&download=1`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-800 hover:bg-slate-100"
+                            >
+                              Download / View ↗
+                            </a>
+                            <button
+                              type="button"
+                              onClick={() => removePdf(value.id)}
+                              className="rounded border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700 hover:bg-red-100 cursor-pointer"
+                            >
+                              Remove PDF
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <p className="mb-2 text-xs text-slate-500">
+                          No original PDF attached yet. Attach the official source PDF document to preserve complex vector charts, analyst signatures, and original formatting.
+                        </p>
+                      )}
+
+                      <label className="block">
+                        <span className="mb-1 block text-xs font-semibold text-slate-600">
+                          {value.report_pdf_key
+                            ? 'Replace Attached PDF (max 25 MB):'
+                            : 'Attach PDF Document (max 25 MB):'}
+                        </span>
+                        <input
+                          name="report_pdf_file"
+                          type="file"
+                          accept="application/pdf"
+                          className="text-xs text-slate-700"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0] || null;
+                            setDraftPdfFile(f);
+                            setHasUnsavedChanges(true);
+                          }}
+                        />
+                        {draftPdfFile && (
+                          <div className="mt-2 flex items-center justify-between rounded border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-900">
+                            <span>
+                              Selected for upload: <strong>{draftPdfFile.name}</strong> (
+                              {(draftPdfFile.size / (1024 * 1024)).toFixed(1)} MB)
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDraftPdfFile(null);
+                                const pdfInput = formRef.current?.elements.namedItem(
+                                  'report_pdf_file',
+                                ) as HTMLInputElement | null;
+                                if (pdfInput) pdfInput.value = '';
+                              }}
+                              className="text-xs font-semibold text-red-700 underline cursor-pointer"
+                            >
+                              Cancel selection
+                            </button>
+                          </div>
+                        )}
+                        <small className="mt-1 block text-[11px] text-slate-500">
+                          Official source PDF is available in the public report as a downloadable document and embedded in the Original PDF Viewer tab.
+                        </small>
+                      </label>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Section 4: Display Settings */}
+                <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => toggleSection('display')}
+                    className="flex w-full items-center justify-between bg-slate-50 px-4 py-3 text-left text-sm font-semibold text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
+                  >
+                    <span>4. Display Settings</span>
+                    <span className="text-xs text-slate-500">
+                      {openSections.display ? '▾ Hide' : '▸ Show'}
+                    </span>
+                  </button>
+                  <div className={openSections.display ? 'p-4 space-y-4' : 'hidden'}>
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                      <label className="block text-sm font-medium text-slate-700">
+                        Researcher
+                        <input
+                          name="researcher"
+                          defaultValue={value.researcher}
+                          className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500"
+                        />
+                      </label>
+                      <label className="block text-sm font-medium text-slate-700">
+                        Last updated date
+                        <input
+                          name="last_updated"
+                          type="date"
+                          defaultValue={value.last_updated}
+                          className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500"
+                        />
+                        <small className="mt-1 block text-xs text-slate-500">
+                          This date will be displayed publicly.
+                        </small>
+                      </label>
+                      <label className="block text-sm font-medium text-slate-700">
+                        Display order
+                        <input
+                          name="sort_order"
+                          type="number"
+                          min="0"
+                          defaultValue={value.sort_order}
+                          className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500"
+                        />
+                      </label>
+                    </div>
+
+                    <label className="block text-sm font-medium text-slate-700">
+                      Bank or Lender Logo / Image
+                      <input
+                        name="logo_file"
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
+                        className="mt-1 block w-full text-xs text-slate-700"
+                      />
+                      <small className="mt-1 block text-xs text-slate-500">
+                        Upload logo image (PNG, JPG, WebP, SVG). Will be displayed in admin table and public cards.
+                      </small>
+                    </label>
+                    {value.logo_url && (
+                      <div className="flex items-center gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
+                        <img
+                          className="h-12 w-12 rounded border border-slate-300 bg-white object-contain p-1"
+                          src={value.logo_url}
+                          alt="Current institution logo"
+                        />
+                        <div>
+                          <strong className="block text-xs font-semibold text-slate-800">
+                            Current Logo
+                          </strong>
+                          <small className="block break-all text-[11px] text-slate-500">
+                            {value.logo_url}
+                          </small>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </form>
+
+              {/* Access Codes Manager (Edit mode only) */}
+              {editing && (
+                <section className="bankCodeManager mt-6 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900">
+                        Full report access codes
+                      </h3>
+                      <p className="text-xs text-slate-600">
+                        Create a free-access code to give to a specific visitor. Codes can be removed at any time.
+                      </p>
+                    </div>
+                    <button
+                      className="rounded-lg bg-[#102a43] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#173f5f] cursor-pointer"
+                      type="button"
+                      onClick={createCode}
+                    >
+                      Generate new code
+                    </button>
+                  </div>
+                  {newCode && (
+                    <div className="newAccessCode mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2">
+                      <div>
+                        <small className="block text-[10px] font-bold uppercase text-amber-800">
+                          NEW CODE — COPY NOW
+                        </small>
+                        <strong className="font-mono text-sm text-slate-900">
+                          {newCode}
+                        </strong>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => navigator.clipboard.writeText(newCode)}
+                        className="rounded border border-amber-400 bg-white px-2.5 py-1 text-xs font-semibold text-amber-900 hover:bg-amber-100 cursor-pointer"
+                      >
+                        Copy code
+                      </button>
+                    </div>
+                  )}
+                  <div className="accessCodeList mt-3 space-y-2">
+                    {codes.length === 0 ? (
+                      <p className="text-xs text-slate-500">
+                        No access codes created for this bank.
+                      </p>
+                    ) : (
+                      codes.map((code) => (
+                        <article
+                          key={code.id}
+                          className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
+                        >
+                          <span>
+                            <b className="font-mono text-slate-900">{code.code_hint}</b>{' '}
+                            <small className="text-slate-500">
+                              Created {new Date(code.created_at).toLocaleDateString('en-US')}
+                            </small>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => removeCode(code.id)}
+                            className="font-semibold text-red-600 hover:underline cursor-pointer"
+                          >
+                            Remove
+                          </button>
+                        </article>
+                      ))
+                    )}
+                  </div>
+                </section>
+              )}
+            </div>
+
+            {/* Sticky Drawer Footer */}
+            <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50 px-6 py-4">
+              <span className="text-xs text-slate-500">
+                {hasUnsavedChanges ? 'Unsaved changes' : 'All changes up to date'}
+              </span>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  disabled={isSaving}
+                  onClick={attemptCloseDrawer}
+                  className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  form="bank-drawer-form"
+                  disabled={isSaving}
+                  className="rounded-lg bg-[#102a43] px-5 py-2 text-sm font-semibold text-white shadow-xs hover:bg-[#173f5f] disabled:opacity-50 cursor-pointer"
+                >
+                  {isSaving
+                    ? 'Saving…'
+                    : editing
+                      ? 'Save bank changes'
+                      : 'Add bank'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -1194,4 +1551,3 @@ function FullReportEditor({
     </div>
   );
 }
-
