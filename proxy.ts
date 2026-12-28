@@ -50,6 +50,7 @@ function sectionFor(pathname: string) {
   if (pathname === '/admin') return 'dashboard';
   if (
     pathname.startsWith('/admin/staff-access') ||
+    pathname.startsWith('/admin/premium-membership') ||
     pathname.startsWith('/api/admin-staff-access')
   )
     return null;
