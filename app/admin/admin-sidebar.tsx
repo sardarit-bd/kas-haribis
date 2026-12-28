@@ -158,6 +158,15 @@ export const ADMIN_LINKS: AdminLink[] = [
     ),
   },
   {
+    label: 'Premium Membership',
+    href: '/admin/premium-membership',
+    icon: ({ className = 'w-5 h-5' }) => (
+      <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" />
+      </svg>
+    ),
+  },
+  {
     label: 'Audio',
     href: '/admin/audio',
     icon: ({ className = 'w-5 h-5' }) => (
@@ -287,6 +296,7 @@ export default function AdminSidebar({
     if (link.href === '/admin') return isOwner;
     if (isOwner) return true;
     if (link.href === '/admin/staff-access') return false;
+    if (link.href === '/admin/premium-membership') return false;
     const key = link.href.split('/admin/')[1]?.toLowerCase();
     return key ? normalizedPermissions.includes(key) : false;
   });
