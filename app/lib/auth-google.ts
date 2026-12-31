@@ -148,13 +148,22 @@ export function resolveOAuthOrigin(
     return null;
   }
 
-  // Production: only allow explicit trusted origins; canonicalize to configured HTTPS APP_URL
-  // (falling back to CANONICAL_PRODUCTION_ORIGIN when APP_URL is not an HTTPS origin).
+  // Production: only allow explicit trusted origins.
+  // Never canonicalize a custom-domain request to a *.workers.dev subdomain (which may be
+  // unreachable/blocked on client networks); prefer configured custom HTTPS APP_URL,
+  // otherwise fall back to CANONICAL_PRODUCTION_ORIGIN (https://www.kavharibis.com).
   const allowedProductionOrigins = new Set(TRUSTED_PRODUCTION_ORIGINS);
-  const canonicalOrigin =
-    configuredOrigin && configuredOrigin.startsWith('https://')
-      ? configuredOrigin
-      : CANONICAL_PRODUCTION_ORIGIN;
+  const isCustomHttpsAppUrl = Boolean(
+    configuredOrigin &&
+      configuredOrigin.startsWith('https://') &&
+      !configuredOrigin.endsWith('.workers.dev'),
+  );
+  const canonicalOrigin = isCustomHttpsAppUrl
+    ? (configuredOrigin as string)
+    : CANONICAL_PRODUCTION_ORIGIN;
+  if (configuredOrigin && configuredOrigin.startsWith('https://')) {
+    allowedProductionOrigins.add(configuredOrigin);
+  }
   allowedProductionOrigins.add(canonicalOrigin);
 
   if (!allowedProductionOrigins.has(requestOrigin)) {
