@@ -4,11 +4,24 @@ import { getUserFromCookieHeader } from './auth';
 const ADMIN_ELEVATED_HEADER = 'x-kh-admin-elevated';
 
 export async function getRequestEmail(request: Request): Promise<string> {
-  if (request.headers.get(ADMIN_ELEVATED_HEADER) === '1') {
+  const user = await getUserFromCookieHeader(request.headers.get('cookie'));
+  const sessionEmail = String(user?.email || '')
+    .trim()
+    .toLowerCase();
+  if (!sessionEmail) return '';
+  if (isOwnerEmail(sessionEmail)) return sessionEmail;
+
+  const staffEmail = String(request.headers.get('x-kh-staff-email') || '')
+    .trim()
+    .toLowerCase();
+  if (
+    request.headers.get(ADMIN_ELEVATED_HEADER) === '1' &&
+    staffEmail === sessionEmail
+  ) {
     return ADMIN_OWNER[0] || '';
   }
-  const user = await getUserFromCookieHeader(request.headers.get('cookie'));
-  return user?.email || '';
+
+  return sessionEmail;
 }
 
 export async function isOwnerRequest(request: Request): Promise<boolean> {

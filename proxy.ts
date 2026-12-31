@@ -32,7 +32,6 @@ const apiRules: Array<[string, string]> = [
   ['/api/admin/seforim', 'seforim'],
   ['/api/banks', 'banks'],
   ['/api/admin/bank-report-codes', 'banks'],
-  ['/api/admin/bank-premium-members', 'banks'],
   ['/api/businesses', 'businesses'],
   ['/api/admin/business-logo', 'businesses'],
   ['/api/loan-services', 'loan-services'],
@@ -51,7 +50,8 @@ function sectionFor(pathname: string) {
   if (
     pathname.startsWith('/admin/staff-access') ||
     pathname.startsWith('/admin/premium-membership') ||
-    pathname.startsWith('/api/admin-staff-access')
+    pathname.startsWith('/api/admin-staff-access') ||
+    pathname.startsWith('/api/admin/bank-premium-members')
   )
     return null;
   if (pathname.startsWith('/admin/')) return pathname.split('/')[2] || null;
@@ -63,27 +63,29 @@ function sectionFor(pathname: string) {
 }
 
 export async function proxy(request: NextRequest) {
+  // Always strip untrusted client-supplied internal auth headers before any early return
+  const headers = new Headers(request.headers);
+  headers.delete(ADMIN_ELEVATED_HEADER);
+  headers.delete('x-kh-staff-email');
+
   const user = await getUserFromCookieHeader(request.headers.get('cookie'));
   const email = String(user?.email || '')
     .trim()
     .toLowerCase();
-  if (!email) return NextResponse.next();
+  if (!email) return NextResponse.next({ request: { headers } });
   if (isOwnerEmail(email)) {
-    const headers = new Headers(request.headers);
-    headers.delete('x-kh-staff-email');
     headers.set(ADMIN_ELEVATED_HEADER, '1');
     return NextResponse.next({ request: { headers } });
   }
   const section = sectionFor(request.nextUrl.pathname);
-  if (!section) return NextResponse.next();
+  if (!section) return NextResponse.next({ request: { headers } });
   const { env } = await import('cloudflare:workers');
   const permissions = await staffPermissions(env.DB, email);
   const allowed =
     section === 'dashboard'
       ? permissions.length > 0
       : permissions.includes(section);
-  if (!allowed) return NextResponse.next();
-  const headers = new Headers(request.headers);
+  if (!allowed) return NextResponse.next({ request: { headers } });
   headers.set('x-kh-staff-email', email);
   headers.set(ADMIN_ELEVATED_HEADER, '1');
   return NextResponse.next({ request: { headers } });
