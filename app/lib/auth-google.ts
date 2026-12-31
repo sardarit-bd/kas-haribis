@@ -148,25 +148,28 @@ export function resolveOAuthOrigin(
     return null;
   }
 
-  // Production: only allow explicit trusted origins; canonicalize to https://www.kavharibis.com
+  // Production: only allow explicit trusted origins; canonicalize to configured HTTPS APP_URL
+  // (falling back to CANONICAL_PRODUCTION_ORIGIN when APP_URL is not an HTTPS origin).
   const allowedProductionOrigins = new Set(TRUSTED_PRODUCTION_ORIGINS);
-  if (configuredOrigin && configuredOrigin.startsWith('https://')) {
-    allowedProductionOrigins.add(configuredOrigin);
-  }
+  const canonicalOrigin =
+    configuredOrigin && configuredOrigin.startsWith('https://')
+      ? configuredOrigin
+      : CANONICAL_PRODUCTION_ORIGIN;
+  allowedProductionOrigins.add(canonicalOrigin);
 
   if (!allowedProductionOrigins.has(requestOrigin)) {
     return null;
   }
 
-  if (requestOrigin !== CANONICAL_PRODUCTION_ORIGIN) {
+  if (requestOrigin !== canonicalOrigin) {
     return {
-      origin: CANONICAL_PRODUCTION_ORIGIN,
+      origin: canonicalOrigin,
       needsCanonicalRedirect: true,
     };
   }
 
   return {
-    origin: CANONICAL_PRODUCTION_ORIGIN,
+    origin: canonicalOrigin,
     needsCanonicalRedirect: false,
   };
 }
